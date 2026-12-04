@@ -9,11 +9,6 @@ import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
 
-/**
- * Fetches exact internet UTC time from time.google.com (UDP SNTP port 123)
- * with HTTPS Date header fallback, anchored to SystemClock.elapsedRealtime()
- * and BOOT_COUNT so neither wrong phone clocks nor reboots can skew triggers.
- */
 object SntpSync {
     private const val PREFS = "alex_time_prefs"
     private const val KEY_ANCHOR_UTC = "anchor_utc_ms"
@@ -70,7 +65,7 @@ object SntpSync {
 
     private fun queryNtpHost(host: String): NtpSample? = runCatching {
         val buf = ByteArray(48)
-        buf[0] = 0x23 // LI=0, VN=4, Mode=3 (Client)
+        buf[0] = 0x23
         DatagramSocket().use { socket ->
             socket.soTimeout = 1800
             val address = InetAddress.getByName(host)

@@ -23,33 +23,53 @@ import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
     private lateinit var statusView: TextView
-    private var pendingPlaceQuery: String? = null
-    private var promptedMobileOnce = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
-        statusView = TextView(this).apply { text = "Checking Wi-Fi for atomic NTP & 7-day cache..." }
+
+        statusView = TextView(this).apply {
+            text = "Armed · Weekly Wi-Fi Cache Active"
+            textSize = 16f
+            setPadding(12, 12, 12, 12)
+        }
 
         val placeBox = EditText(this).apply {
             setText(AlexandriaSchedule.savedPlaceName(this@MainActivity))
-            hint = "Place name (e.g. Cairo, Mecca, London)"
+            hint = "City / Place (e.g. Cairo, Mecca, London)"
         }
+
         val codeBox = EditText(this).apply {
             setText(prefs.getString("stop_code", "1234"))
-            hint = "Special stop code"
+            hint = "Alarm stop code"
         }
-        val saveBtn = Button(this).apply {
-            text = "Get Times & Sync (Wi-Fi Only)"
+
+        val syncBtn = Button(this).apply {
+            text = "Sync Prayer Times (Wi-Fi Only)"
             setOnClickListener {
                 prefs.edit().putString("stop_code", codeBox.text.toString().trim()).apply()
-                promptedMobileOnce = false
                 val typedPlace = placeBox.text.toString().trim().ifEmpty { "Alexandria, Egypt" }
-                syncAndSchedule(allowOneTimeMobile = false, placeOverride = typedPlace)
+                checkWifiOrAskMobileData {
+                    statusView.text = "Syncing 7-day schedule via Wi-Fi..."
+                    thread {
+                        val nowMs = SntpSync.syncNow(this)
+                        AlexandriaSchedule.syncWeek(this, nowMs, typedPlace, force = true)
+                        AlarmScheduler.scheduleNext(this)
+                        val next = AlexandriaSchedule.nextAlarmTarget(this, nowMs, 15)
+                        runOnUiThread {
+                            statusView.text = if (next != null) {
+                                "Armed (${next.placeName}): ${next.id} (-15 min)"
+                            } else {
+                                "Armed for $typedPlace · Weekly cache ready"
+                            }
+                        }
+                    }
+                }
             }
         }
+
         val pickToneBtn = Button(this).apply {
-            text = "Choose Custom Ringtone"
+            text = "Choose Custom Alarm Ringtone"
             setOnClickListener {
                 val picker = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
                     putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
@@ -61,28 +81,68 @@ class MainActivity : Activity() {
 
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            fitsSystemWindows = true // Android 15+ edge-to-edge safe inset padding
-            setPadding(40, 40, 40, 40)
+            fitsSystemWindows = true
+            setPadding(48, 48, 48, 48)
+            addView(TextView(context).apply {
+                text = "Alexandria Prayer Lite"
+                textSize = 24f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(0, 0, 0, 24)
+            })
             addView(statusView)
             addView(placeBox)
             addView(codeBox)
-            addView(saveBtn)
+            addView(syncBtn)
             addView(pickToneBtn)
         })
 
         ensureAndroidPermissions()
-        syncAndSchedule(allowOneTimeMobile = false, placeOverride = null)
+
+        // Background auto sync once a week on Wi-Fi without blocking UI
+        thread {
+            runCatching {
+                val nowMs = SntpSync.exactInternetNowMs(this)
+                if (isOnWifi()) {
+                    AlexandriaSchedule.syncWeek(this, nowMs, null, false)
+                }
+                AlarmScheduler.scheduleNext(this)
+                val next = AlexandriaSchedule.nextAlarmTarget(this, nowMs, 15)
+                runOnUiThread {
+                    if (next != null) {
+                        statusView.text = "Armed (${next.placeName}): ${next.id} (-15 min)"
+                    }
+                }
+            }
+        }
+    }
+
+    private fun isOnWifi(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
+    private fun checkWifiOrAskMobileData(onProceed: () -> Unit) {
+        if (isOnWifi()) {
+            onProceed()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("Wi-Fi Unavailable")
+                .setMessage("Wi-Fi is not connected. Would you like to use mobile data for this one-time weekly prayer times sync?")
+                .setPositiveButton("Allow One-Time Mobile Data") { _, _ -> onProceed() }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
     }
 
     private fun ensureAndroidPermissions() {
-        // Android 13 (API 33)+ requires runtime POST_NOTIFICATIONS for alarm full-screen intents
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 301)
         }
 
-        // Android 12 (API 31)+ exact alarm check
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
             if (!am.canScheduleExactAlarms()) {
@@ -96,7 +156,6 @@ class MainActivity : Activity() {
             }
         }
 
-        // Android 14 (API 34)+ full-screen lock-screen wake check
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (!nm.canUseFullScreenIntent()) {
@@ -106,30 +165,6 @@ class MainActivity : Activity() {
                             data = Uri.parse("package:$packageName")
                         }
                     )
-                }
-            }
-        }
-    }
-
-    private fun isOnWifi(): Boolean {
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-    }
-
-    private fun syncAndSchedule(allowOneTimeMobile: Boolean, placeOverride: String?) {
-        val targetPlace = placeOverride ?: AlexandriaSchedule.savedPlaceName(this)
-        thread {
-            val nowMs = SntpSync.syncNow(this)
-            val weekOk = AlexandriaSchedule.syncWeek(this, nowMs, targetPlace, force = placeOverride != null)
-            AlarmScheduler.scheduleNext(this)
-            val next = AlexandriaSchedule.nextAlarmTarget(this, nowMs, 15)
-            runOnUiThread {
-                statusView.text = if (next != null) {
-                    "Armed (${next.placeName}): ${next.id} (-15 min)"
-                } else {
-                    "Armed for $targetPlace · Schedule active"
                 }
             }
         }

@@ -6,10 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 
-/**
- * Uses AlarmManager.setAlarmClock() so Android wakes a locked phone out of deep
- * Doze sleep at exact second precision with 0% background CPU or RAM when idle.
- */
 object AlarmScheduler {
     private const val REQ_CODE = 515
 
@@ -17,7 +13,6 @@ object AlarmScheduler {
         val internetNowMs = SntpSync.exactInternetNowMs(context)
         val target = AlexandriaSchedule.nextAlarmTarget(context, internetNowMs, 15) ?: return
 
-        // Translate exact internet delay onto system wall time for AlarmClockInfo
         val delayMs = (target.alarmUtcMs - internetNowMs).coerceAtLeast(1000L)
         val triggerWallMs = System.currentTimeMillis() + delayMs
 

@@ -32,5 +32,4 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
-// Zero external dependencies -> ~1.1 MB release APK, 0 MB idle background RAM
 dependencies {}

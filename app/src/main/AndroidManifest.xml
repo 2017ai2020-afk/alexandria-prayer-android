@@ -30,7 +30,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Wakes locked screen & displays over lock screen at highest alarm priority (Android 9-16) -->
         <activity
             android:name=".AlarmActivity"
             android:exported="false"

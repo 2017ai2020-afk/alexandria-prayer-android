@@ -18,10 +18,6 @@ data class PrayerTarget(
     val placeName: String
 )
 
-/**
- * Resolves a manually entered place name (default: Alexandria, Egypt),
- * downloads 7 days of exact prayer times, and caches them locally with timezone.
- */
 object AlexandriaSchedule {
     private const val PREFS = "alex_schedule_prefs"
     private const val KEY_WEEK_JSON = "week_json"
@@ -39,12 +35,11 @@ object AlexandriaSchedule {
         if (!force &&
             prefs.getString(KEY_PLACE_NAME, null) == rawPlace &&
             !prefs.getString(KEY_WEEK_JSON, null).isNullOrEmpty() &&
-            internetNowMs - prefs.getLong(KEY_LAST_SYNC_MS, 0L) < 12 * 3600_000L
+            internetNowMs - prefs.getLong(KEY_LAST_SYNC_MS, 0L) < 7 * 24 * 3600_000L
         ) {
             return true
         }
         val encodedPlace = URLEncoder.encode(rawPlace, "UTF-8")
-
         val probeDay = SimpleDateFormat("dd-MM-yyyy", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }.format(Date(internetNowMs))

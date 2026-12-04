@@ -19,11 +19,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/**
- * Wakes locked screen on Android 9 (API 28) through Android 16 (API 35+),
- * shows stop-code UI directly over lock screen without forcing keyguard unlock first,
- * and plays audio on STREAM_ALARM (USAGE_ALARM) with exclusive transient audio focus.
- */
 class AlarmActivity : Activity() {
     private var player: MediaPlayer? = null
     private var timer: CountDownTimer? = null
@@ -75,7 +70,7 @@ class AlarmActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            fitsSystemWindows = true // Android 15+ edge-to-edge safe inset padding
+            fitsSystemWindows = true
             setPadding(48, 48, 48, 48)
             addView(TextView(context).apply {
                 text = "$prayerName in 15 min · ${AlexandriaSchedule.savedPlaceName(context)}"

@@ -16,7 +16,7 @@ class AlarmReceiver : BroadcastReceiver() {
             PowerManager.PARTIAL_WAKE_LOCK,
             "AlexPrayerLite:AlarmWake"
         )
-        wakeLock.acquire(130_000L) // Safety release just over 2 minutes
+        wakeLock.acquire(130_000L)
 
         val prayerName = intent.getStringExtra("prayer_name") ?: "Prayer"
         val alarmIntent = Intent(context, AlarmActivity::class.java).apply {
@@ -44,7 +44,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 setBypassDnd(true)
-                setSound(null, null) // AlarmActivity plays exclusive STREAM_ALARM audio
+                setSound(null, null)
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             }
             nm.createNotificationChannel(ch)
@@ -67,7 +67,6 @@ class AlarmReceiver : BroadcastReceiver() {
             .build()
 
         nm.notify(700, notif)
-        // FullScreenIntent wakes locked screen on Android 10-16; guard direct startActivity for older/unlocked states
         runCatching { context.startActivity(alarmIntent) }
     }
 }
