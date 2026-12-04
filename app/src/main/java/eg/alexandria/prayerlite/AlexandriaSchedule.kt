@@ -63,11 +63,12 @@ object AlexandriaSchedule {
         val keyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }
         val out = JSONArray()
 
+        val encodedTz = URLEncoder.encode(tzId, "UTF-8")
         for (offset in 0 until 7) {
             val dayMs = internetNowMs + offset * 86_400_000L
             val ddMmYyyy = dayFmt.format(Date(dayMs))
             val dateKey = keyFmt.format(Date(dayMs))
-            val url = "https://api.aladhan.com/v1/timings/$ddMmYyyy?latitude=$lat&longitude=$lng&timezonestring=${URLEncoder.encode(tzId, "UTF-8")}&school=0"
+            val url = "https://api.aladhan.com/v1/timings/$ddMmYyyy?latitude=$lat&longitude=$lng&timezonestring=$encodedTz&school=0"
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 3500
                 readTimeout = 3500

@@ -67,13 +67,14 @@ class AlarmActivity : Activity() {
             }
         }
 
+        val placeName = AlexandriaSchedule.savedPlaceName(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             fitsSystemWindows = true
             setPadding(48, 48, 48, 48)
             addView(TextView(context).apply {
-                text = "$prayerName in 15 min · ${AlexandriaSchedule.savedPlaceName(context)}"
+                text = "$prayerName in 15 min · $placeName"
                 textSize = 20f
                 gravity = Gravity.CENTER
             })

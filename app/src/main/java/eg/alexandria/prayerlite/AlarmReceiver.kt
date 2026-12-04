@@ -58,7 +58,7 @@ class AlarmReceiver : BroadcastReceiver() {
         }
 
         val notif = builder
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_launcher)
             .setContentTitle("$prayerName in 15 minutes")
             .setContentText("Enter stop code to dismiss · auto-stops in 2 min")
             .setCategory(android.app.Notification.CATEGORY_ALARM)

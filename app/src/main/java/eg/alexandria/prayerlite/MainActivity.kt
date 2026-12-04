@@ -8,6 +8,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
 import android.media.RingtoneManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -15,9 +17,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.concurrent.thread
 
@@ -28,34 +33,78 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
 
+        val iconView = ImageView(this).apply {
+            setImageResource(R.drawable.ic_launcher)
+            adjustViewBounds = true
+            layoutParams = LinearLayout.LayoutParams(160, 160).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = 24
+            }
+        }
+
+        val titleView = TextView(this).apply {
+            text = "Alexandria Prayer Lite"
+            textSize = 22f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER_HORIZONTAL
+            setTextColor(Color.parseColor("#0F172A"))
+        }
+
+        val subtitleView = TextView(this).apply {
+            text = "Weekly Wi-Fi Caching · 0 MB Idle RAM · Exact Alarms"
+            textSize = 13f
+            gravity = Gravity.CENTER_HORIZONTAL
+            setTextColor(Color.parseColor("#64748B"))
+            setPadding(0, 4, 0, 24)
+        }
+
         statusView = TextView(this).apply {
             text = "Armed · Weekly Wi-Fi Cache Active"
-            textSize = 16f
-            setPadding(12, 12, 12, 12)
+            textSize = 14f
+            gravity = Gravity.CENTER_HORIZONTAL
+            setTextColor(Color.parseColor("#0F766E"))
+            setPadding(24, 16, 24, 16)
+            setBackgroundColor(Color.parseColor("#CCFBF1"))
+        }
+
+        val placeLabel = TextView(this).apply {
+            text = "Prayer Location"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 24, 0, 8)
         }
 
         val placeBox = EditText(this).apply {
             setText(AlexandriaSchedule.savedPlaceName(this@MainActivity))
-            hint = "City / Place (e.g. Cairo, Mecca, London)"
+            hint = "City (e.g. Alexandria, Cairo, Mecca, London)"
+            textSize = 16f
+        }
+
+        val codeLabel = TextView(this).apply {
+            text = "Alarm Dismiss Stop Code"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 16, 0, 8)
         }
 
         val codeBox = EditText(this).apply {
             setText(prefs.getString("stop_code", "1234"))
-            hint = "Alarm stop code"
+            hint = "4-digit stop code"
+            textSize = 16f
         }
 
         val syncBtn = Button(this).apply {
-            text = "Sync Prayer Times (Wi-Fi Only)"
+            text = "Get Times & Sync (Wi-Fi Only)"
             setOnClickListener {
                 prefs.edit().putString("stop_code", codeBox.text.toString().trim()).apply()
                 val typedPlace = placeBox.text.toString().trim().ifEmpty { "Alexandria, Egypt" }
                 checkWifiOrAskMobileData {
                     statusView.text = "Syncing 7-day schedule via Wi-Fi..."
                     thread {
-                        val nowMs = SntpSync.syncNow(this)
-                        AlexandriaSchedule.syncWeek(this, nowMs, typedPlace, force = true)
-                        AlarmScheduler.scheduleNext(this)
-                        val next = AlexandriaSchedule.nextAlarmTarget(this, nowMs, 15)
+                        val nowMs = SntpSync.syncNow(this@MainActivity)
+                        AlexandriaSchedule.syncWeek(this@MainActivity, nowMs, typedPlace, force = true)
+                        AlarmScheduler.scheduleNext(this@MainActivity)
+                        val next = AlexandriaSchedule.nextAlarmTarget(this@MainActivity, nowMs, 15)
                         runOnUiThread {
                             statusView.text = if (next != null) {
                                 "Armed (${next.placeName}): ${next.id} (-15 min)"
@@ -79,34 +128,50 @@ class MainActivity : Activity() {
             }
         }
 
-        setContentView(LinearLayout(this).apply {
+        val testAlarmBtn = Button(this).apply {
+            text = "Test Alarm Screen Now"
+            setOnClickListener {
+                val alarmIntent = Intent(this@MainActivity, AlarmActivity::class.java).apply {
+                    putExtra("prayer_name", "Fajr (Test)")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(alarmIntent)
+            }
+        }
+
+        val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
-            setPadding(48, 48, 48, 48)
-            addView(TextView(context).apply {
-                text = "Alexandria Prayer Lite"
-                textSize = 24f
-                setTypeface(null, android.graphics.Typeface.BOLD)
-                setPadding(0, 0, 0, 24)
-            })
+            setPadding(40, 48, 40, 48)
+            addView(iconView)
+            addView(titleView)
+            addView(subtitleView)
             addView(statusView)
+            addView(placeLabel)
             addView(placeBox)
+            addView(codeLabel)
             addView(codeBox)
             addView(syncBtn)
             addView(pickToneBtn)
-        })
+            addView(testAlarmBtn)
+        }
+
+        val scrollView = ScrollView(this).apply {
+            addView(layout)
+        }
+
+        setContentView(scrollView)
 
         ensureAndroidPermissions()
 
-        // Background auto sync once a week on Wi-Fi without blocking UI
         thread {
             runCatching {
-                val nowMs = SntpSync.exactInternetNowMs(this)
+                val nowMs = SntpSync.exactInternetNowMs(this@MainActivity)
                 if (isOnWifi()) {
-                    AlexandriaSchedule.syncWeek(this, nowMs, null, false)
+                    AlexandriaSchedule.syncWeek(this@MainActivity, nowMs, null, false)
                 }
-                AlarmScheduler.scheduleNext(this)
-                val next = AlexandriaSchedule.nextAlarmTarget(this, nowMs, 15)
+                AlarmScheduler.scheduleNext(this@MainActivity)
+                val next = AlexandriaSchedule.nextAlarmTarget(this@MainActivity, nowMs, 15)
                 runOnUiThread {
                     if (next != null) {
                         statusView.text = "Armed (${next.placeName}): ${next.id} (-15 min)"
