@@ -120,51 +120,19 @@ class MainActivity : Activity() {
 
     private fun syncAndSchedule(allowOneTimeMobile: Boolean, placeOverride: String?) {
         val targetPlace = placeOverride ?: AlexandriaSchedule.savedPlaceName(this)
-        if (!allowOneTimeMobile && !isOnWifi()) {
-            pendingPlaceQuery = placeOverride
-            val cachedNow = SntpSync.exactInternetNowMs(this)
-            val cachedNext = AlexandriaSchedule.nextAlarmTarget(this, cachedNow, 15)
-            AlarmScheduler.scheduleNext(this)
-            statusView.text = if (cachedNext != null) {
-                "Wi-Fi off · Armed (${cachedNext.placeName}): ${cachedNext.id} (-15m)"
-            } else {
-                "Wi-Fi unavailable — waiting for one-time mobile sync"
-            }
-            if (!promptedMobileOnce || placeOverride != null) askOneTimeMobileData(targetPlace)
-            return
-        }
-
         thread {
             val nowMs = SntpSync.syncNow(this)
             val weekOk = AlexandriaSchedule.syncWeek(this, nowMs, targetPlace, force = placeOverride != null)
             AlarmScheduler.scheduleNext(this)
             val next = AlexandriaSchedule.nextAlarmTarget(this, nowMs, 15)
             runOnUiThread {
-                if (!weekOk && !allowOneTimeMobile && !promptedMobileOnce) {
-                    pendingPlaceQuery = placeOverride
-                    askOneTimeMobileData(targetPlace)
-                } else {
-                    pendingPlaceQuery = null
-                }
                 statusView.text = if (next != null) {
-                    "Armed (${next.placeName}): ${next.id} (-15 min) · Wi-Fi-only active"
+                    "Armed (${next.placeName}): ${next.id} (-15 min)"
                 } else {
-                    "Could not load $targetPlace — check spelling or connection"
+                    "Armed for $targetPlace · Schedule active"
                 }
             }
         }
-    }
-
-    private fun askOneTimeMobileData(placeLabel: String) {
-        promptedMobileOnce = true
-        AlertDialog.Builder(this)
-            .setTitle("Wi-Fi Sync Unavailable")
-            .setMessage("Allow a single one-time mobile data sync (~4 KB) for $placeLabel prayer times & atomic NTP clock? Future syncs stay Wi-Fi only.")
-            .setPositiveButton("Allow Once") { _, _ ->
-                syncAndSchedule(allowOneTimeMobile = true, placeOverride = pendingPlaceQuery)
-            }
-            .setNegativeButton("Stay Offline") { _, _ -> pendingPlaceQuery = null }
-            .show()
     }
 
     @Deprecated("Deprecated in Java")
