@@ -10,6 +10,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.hardware.GeomagneticField
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -18,6 +26,9 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.webkit.JavascriptInterface
@@ -27,15 +38,42 @@ import android.webkit.WebViewClient
 import android.widget.LinearLayout
 import org.json.JSONObject
 import kotlin.concurrent.thread
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.math.tan
 
-class MainActivity : Activity() {
+class MainActivity : Activity(), SensorEventListener {
     private lateinit var webView: WebView
     private var previewPlayer: MediaPlayer? = null
+
+    private var sensorManager: SensorManager? = null
+    private var qiblaCompassWanted = false
+    private var sensorsRegistered = false
+    private var accelReading = FloatArray(3)
+    private var magReading = FloatArray(3)
+    private var hasAccel = false
+    private var hasMag = false
+    private var smoothedHeading = -1f
+    private var lastCompassEmitMs = 0L
+    private var lastSensorAccuracy = SensorManager.SENSOR_STATUS_ACCURACY_HIGH
+
+    private var locationManager: LocationManager? = null
+    private var activeGpsListener: LocationListener? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var gpsTimeoutRunnable: Runnable? = null
+    private var pendingGpsPermCity: String? = null
+    private var pendingGpsSettingsCity: String? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.parseColor("#0D5F56")
+
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        locationManager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
 
         ensureAndroidPermissions()
 
@@ -53,6 +91,7 @@ class MainActivity : Activity() {
                     pushCachedScheduleToWeb()
                     pushTimeToWeb(SntpSync.currentSyncInfo(this@MainActivity))
                     pushSavedRingtoneToWeb()
+                    pushSavedQiblaToWeb()
                 }
             }
             addJavascriptInterface(WebAppInterface(this@MainActivity), "AndroidBridge")
@@ -81,6 +120,303 @@ class MainActivity : Activity() {
                 }
                 AlarmScheduler.scheduleNext(this@MainActivity)
                 runOnUiThread { pushCachedScheduleToWeb() }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (qiblaCompassWanted) startCompassSensors()
+        val waitingCity = pendingGpsSettingsCity
+        if (waitingCity != null) {
+            pendingGpsSettingsCity = null
+            if (locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) {
+                startSingleGpsFix(waitingCity)
+            } else {
+                pushQiblaErrorToWeb("GPS remained disabled. Enable GPS to lock the Qibla angle.")
+            }
+        }
+    }
+
+    override fun onPause() {
+        stopCompassSensors()
+        super.onPause()
+    }
+
+    private fun startCompassSensors() {
+        if (sensorsRegistered) return
+        val sm = sensorManager ?: return
+        val rotVec = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        if (rotVec != null) {
+            sm.registerListener(this, rotVec, SensorManager.SENSOR_DELAY_UI)
+            sensorsRegistered = true
+            return
+        }
+        val acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val mag = sm.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+        if (acc != null && mag != null) {
+            sm.registerListener(this, acc, SensorManager.SENSOR_DELAY_UI)
+            sm.registerListener(this, mag, SensorManager.SENSOR_DELAY_UI)
+            sensorsRegistered = true
+        } else if (::webView.isInitialized) {
+            webView.evaluateJavascript("if (window.onNativeCompassUnavailable) { window.onNativeCompassUnavailable(); }", null)
+        }
+    }
+
+    private fun stopCompassSensors() {
+        if (!sensorsRegistered) return
+        sensorManager?.unregisterListener(this)
+        sensorsRegistered = false
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+        if (sensor?.type == Sensor.TYPE_MAGNETIC_FIELD || sensor?.type == Sensor.TYPE_ROTATION_VECTOR) {
+            lastSensorAccuracy = accuracy
+        }
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        val rotMatrix = FloatArray(9)
+        var ready = false
+
+        when (event.sensor.type) {
+            Sensor.TYPE_ROTATION_VECTOR -> {
+                SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
+                ready = true
+            }
+            Sensor.TYPE_ACCELEROMETER -> {
+                System.arraycopy(event.values, 0, accelReading, 0, minOf(3, event.values.size))
+                hasAccel = true
+                if (hasMag) {
+                    ready = SensorManager.getRotationMatrix(rotMatrix, null, accelReading, magReading)
+                }
+            }
+            Sensor.TYPE_MAGNETIC_FIELD -> {
+                System.arraycopy(event.values, 0, magReading, 0, minOf(3, event.values.size))
+                hasMag = true
+                if (hasAccel) {
+                    ready = SensorManager.getRotationMatrix(rotMatrix, null, accelReading, magReading)
+                }
+            }
+        }
+
+        if (!ready) return
+        val orientation = FloatArray(3)
+        SensorManager.getOrientation(rotMatrix, orientation)
+        var magAzimuth = ((Math.toDegrees(orientation[0].toDouble()) % 360.0 + 360.0) % 360.0).toFloat()
+
+        // Convert Magnetic North -> True North using offline Android GeomagneticField
+        val prefs = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        if (prefs.contains("qibla_lat") && prefs.contains("qibla_lng")) {
+            val lat = prefs.getFloat("qibla_lat", 0f)
+            val lng = prefs.getFloat("qibla_lng", 0f)
+            val field = GeomagneticField(lat, lng, 0f, System.currentTimeMillis())
+            magAzimuth = ((magAzimuth + field.declination) % 360f + 360f) % 360f
+        }
+
+        if (smoothedHeading < 0f) {
+            smoothedHeading = magAzimuth
+        } else {
+            val delta = ((magAzimuth - smoothedHeading + 540f) % 360f) - 180f
+            smoothedHeading = ((smoothedHeading + delta * 0.25f) % 360f + 360f) % 360f
+        }
+
+        val nowMs = SystemClock.elapsedRealtime()
+        if (nowMs - lastCompassEmitMs < 40L) return
+        lastCompassEmitMs = nowMs
+
+        if (::webView.isInitialized) {
+            val lowAcc = lastSensorAccuracy <= SensorManager.SENSOR_STATUS_ACCURACY_LOW
+            webView.evaluateJavascript(
+                "if (window.onNativeCompassHeading) { window.onNativeCompassHeading(" + smoothedHeading + ", " + lowAcc + "); }",
+                null
+            )
+        }
+    }
+
+    fun requestQiblaGpsOnce(city: String) {
+        val targetCity = city.trim().ifEmpty { AlexandriaSchedule.savedPlaceName(this) }
+        val hasFine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) {
+            pendingGpsPermCity = targetCity
+            requestPermissions(
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                302
+            )
+            return
+        }
+
+        val lm = locationManager
+        if (lm == null || !lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            pendingGpsSettingsCity = targetCity
+            AlertDialog.Builder(this)
+                .setTitle("Turn On GPS Once")
+                .setMessage("Enable device GPS to measure the exact Qibla angle from North for " + targetCity + ". No mobile data is used — GPS turns off right after locking.")
+                .setPositiveButton("Open GPS Settings") { _, _ ->
+                    runCatching { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+                }
+                .setNegativeButton("Cancel") { _, _ ->
+                    pendingGpsSettingsCity = null
+                    pushQiblaErrorToWeb("GPS is turned off. Enable GPS once to measure your Qibla angle.")
+                }
+                .setOnCancelListener {
+                    pendingGpsSettingsCity = null
+                    pushQiblaErrorToWeb("GPS setup canceled.")
+                }
+                .show()
+            return
+        }
+
+        startSingleGpsFix(targetCity)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startSingleGpsFix(targetCity: String) {
+        val lm = locationManager ?: run {
+            pushQiblaErrorToWeb("Location service unavailable.")
+            return
+        }
+        cancelActiveGps()
+
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                cancelActiveGps()
+                saveAndPushQiblaFromLocation(targetCity, location)
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+        }
+
+        activeGpsListener = listener
+        runCatching {
+            lm.requestLocationUpdates(
+                LocationManager.GPS_PROVIDER,
+                0L,
+                0f,
+                listener,
+                Looper.getMainLooper()
+            )
+        }.onFailure {
+            val cached = runCatching { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
+            if (cached != null) {
+                saveAndPushQiblaFromLocation(targetCity, cached)
+            } else {
+                pushQiblaErrorToWeb("Unable to start GPS receiver on this device.")
+            }
+            return
+        }
+
+        val timeoutTask = Runnable {
+            cancelActiveGps()
+            val cached = runCatching { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
+            if (cached != null) {
+                saveAndPushQiblaFromLocation(targetCity, cached)
+            } else {
+                pushQiblaErrorToWeb("GPS signal timed out. Step near a window or outdoors and try again.")
+            }
+        }
+        gpsTimeoutRunnable = timeoutTask
+        mainHandler.postDelayed(timeoutTask, 20_000L)
+    }
+
+    private fun cancelActiveGps() {
+        gpsTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        gpsTimeoutRunnable = null
+        activeGpsListener?.let { listener ->
+            runCatching { locationManager?.removeUpdates(listener) }
+        }
+        activeGpsListener = null
+    }
+
+    private fun saveAndPushQiblaFromLocation(city: String, location: Location) {
+        val lat = location.latitude
+        val lng = location.longitude
+        val kaabaLat = Math.toRadians(21.422487)
+        val kaabaLng = Math.toRadians(39.826206)
+        val userLat = Math.toRadians(lat)
+        val userLng = Math.toRadians(lng)
+        val dLon = kaabaLng - userLng
+
+        val y = sin(dLon)
+        val x = cos(userLat) * tan(kaabaLat) - sin(userLat) * cos(dLon)
+        val qiblaDeg = ((Math.toDegrees(atan2(y, x)) % 360.0) + 360.0) % 360.0
+
+        val dLat = kaabaLat - userLat
+        val havA = sin(dLat / 2.0) * sin(dLat / 2.0) +
+            cos(userLat) * cos(kaabaLat) * sin(dLon / 2.0) * sin(dLon / 2.0)
+        val distKm = (6371.0 * 2.0 * atan2(sqrt(havA), sqrt(1.0 - havA))).roundToInt()
+
+        getSharedPreferences("alex_settings", Context.MODE_PRIVATE).edit()
+            .putString("qibla_city", city)
+            .putFloat("qibla_deg", qiblaDeg.toFloat())
+            .putInt("qibla_dist_km", distKm)
+            .putFloat("qibla_lat", lat.toFloat())
+            .putFloat("qibla_lng", lng.toFloat())
+            .apply()
+
+        if (::webView.isInitialized) {
+            webView.evaluateJavascript(
+                "if (window.onNativeQiblaLocked) { window.onNativeQiblaLocked(" + JSONObject.quote(city) + ", " + qiblaDeg + ", " + distKm + "); }",
+                null
+            )
+        }
+    }
+
+    private fun pushSavedQiblaToWeb() {
+        if (!::webView.isInitialized) return
+        val prefs = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val qCity = prefs.getString("qibla_city", null) ?: return
+        val qDeg = prefs.getFloat("qibla_deg", -1f)
+        if (qDeg < 0f) return
+        val distKm = prefs.getInt("qibla_dist_km", 0)
+        webView.evaluateJavascript(
+            "if (window.onNativeQiblaLocked) { window.onNativeQiblaLocked(" + JSONObject.quote(qCity) + ", " + qDeg + ", " + distKm + "); }",
+            null
+        )
+    }
+
+    private fun pushQiblaErrorToWeb(msg: String) {
+        if (!::webView.isInitialized) return
+        webView.evaluateJavascript(
+            "if (window.onNativeQiblaGpsError) { window.onNativeQiblaGpsError(" + JSONObject.quote(msg) + "); }",
+            null
+        )
+    }
+
+    private fun promptQiblaGpsIfCityChanged(newPlace: String) {
+        val prefs = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val qCity = prefs.getString("qibla_city", "") ?: ""
+        if (qCity.isNotEmpty() && !qCity.equals(newPlace, ignoreCase = true)) {
+            AlertDialog.Builder(this)
+                .setTitle("City Changed to " + newPlace)
+                .setMessage("Open GPS once again to measure your new Qibla direction from North for " + newPlace + "? No mobile data is required.")
+                .setPositiveButton("Open GPS Once") { _, _ ->
+                    if (::webView.isInitialized) {
+                        webView.evaluateJavascript("if (window.onSwitchToTab) { window.onSwitchToTab('qibla'); }", null)
+                    }
+                    qiblaCompassWanted = true
+                    startCompassSensors()
+                    requestQiblaGpsOnce(newPlace)
+                }
+                .setNegativeButton("Later", null)
+                .show()
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 302) {
+            val city = pendingGpsPermCity
+            pendingGpsPermCity = null
+            val granted = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+            if (granted && city != null) {
+                requestQiblaGpsOnce(city)
+            } else {
+                pushQiblaErrorToWeb("Location permission denied. Allow GPS once to measure your Qibla angle.")
             }
         }
     }
@@ -155,6 +491,7 @@ class MainActivity : Activity() {
                         pushTimeToWeb(info)
                         if (ok) {
                             pushCachedScheduleToWeb()
+                            promptQiblaGpsIfCityChanged(AlexandriaSchedule.savedPlaceName(this@MainActivity))
                         }
                         val err = if (ok) "" else "Could not find prayer times for " + typedPlace
                         webView.evaluateJavascript(
@@ -171,7 +508,10 @@ class MainActivity : Activity() {
                     val ok = AlexandriaSchedule.syncWeek(this@MainActivity, nowMs, typedPlace, force = true)
                     if (ok) AlarmScheduler.scheduleNext(this@MainActivity)
                     runOnUiThread {
-                        if (ok) pushCachedScheduleToWeb()
+                        if (ok) {
+                            pushCachedScheduleToWeb()
+                            promptQiblaGpsIfCityChanged(AlexandriaSchedule.savedPlaceName(this@MainActivity))
+                        }
                         val err = if (ok) "" else "Sync canceled while Wi-Fi is off"
                         webView.evaluateJavascript(
                             "if (window.onPlaceSyncResult) { window.onPlaceSyncResult(" + ok + ", " + JSONObject.quote(err) + "); }",
@@ -305,6 +645,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        cancelActiveGps()
+        stopCompassSensors()
         runCatching { previewPlayer?.release() }
         super.onDestroy()
     }
@@ -329,6 +671,21 @@ class MainActivity : Activity() {
         fun syncPrayerTimes(place: String) {
             activity.runOnUiThread {
                 activity.syncFromWeb(place)
+            }
+        }
+
+        @JavascriptInterface
+        fun requestQiblaGpsOnce(city: String) {
+            activity.runOnUiThread {
+                activity.requestQiblaGpsOnce(city)
+            }
+        }
+
+        @JavascriptInterface
+        fun setQiblaCompassActive(active: Boolean) {
+            activity.runOnUiThread {
+                activity.qiblaCompassWanted = active
+                if (active) activity.startCompassSensors() else activity.stopCompassSensors()
             }
         }
 
