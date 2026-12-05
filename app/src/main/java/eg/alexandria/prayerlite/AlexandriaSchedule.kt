@@ -258,8 +258,12 @@ object AlexandriaSchedule {
             readTimeout = 5000
             setRequestProperty("User-Agent", "PrayerTimes/2.0 (Android)")
         }
-        val body = conn.inputStream.bufferedReader().use { it.readText() }
-        conn.disconnect()
+        val body = try {
+            if (conn.responseCode !in 200..299) return null
+            conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
         val results = JSONObject(body).optJSONArray("results") ?: return null
         if (results.length() == 0) return null
         val first = results.getJSONObject(0)

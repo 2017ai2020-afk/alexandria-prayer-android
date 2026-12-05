@@ -109,7 +109,7 @@ object SntpSync {
         ).first()
     }
 
-    private fun queryNtpHost(host: String): NtpSample? = runCatching {
+    private fun queryNtpHost(host: String): NtpSample? = runCatching<NtpSample?> {
         val buf = ByteArray(48)
         buf[0] = 0x23
         DatagramSocket().use { socket ->
@@ -121,17 +121,20 @@ object SntpSync {
             socket.receive(DatagramPacket(buf, buf.size))
             val rtt = SystemClock.elapsedRealtime() - t1Elapsed
             val stratum = buf[1].toInt() and 0xFF
-            if (stratum !in 1..15) return@runCatching null
-            val t2 = readNtpMs(buf, 32)
-            val t3 = readNtpMs(buf, 40)
-            val t4Wall = t1Wall + rtt
-            val offset = ((t2 - t1Wall) + (t3 - t4Wall)) / 2L
-            val label = if (stratum == 1) {
-                "NIST Atomic Clock (Stratum 1 · " + host + ")"
+            if (stratum in 1..15) {
+                val t2 = readNtpMs(buf, 32)
+                val t3 = readNtpMs(buf, 40)
+                val t4Wall = t1Wall + rtt
+                val offset = ((t2 - t1Wall) + (t3 - t4Wall)) / 2L
+                val label = if (stratum == 1) {
+                    "NIST Atomic Clock (Stratum 1 · " + host + ")"
+                } else {
+                    "NTP Atomic Clock (Stratum " + stratum + " · " + host + ")"
+                }
+                NtpSample(t4Wall + offset, stratum, rtt, label)
             } else {
-                "NTP Atomic Clock (Stratum " + stratum + " · " + host + ")"
+                null
             }
-            NtpSample(t4Wall + offset, stratum, rtt, label)
         }
     }.getOrNull()
 

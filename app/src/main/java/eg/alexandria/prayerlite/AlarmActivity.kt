@@ -28,6 +28,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import java.util.Locale
 
 class AlarmActivity : Activity() {
     private var player: MediaPlayer? = null
@@ -371,7 +372,7 @@ class AlarmActivity : Activity() {
         timer = object : CountDownTimer(120_000L, 1000L) {
             override fun onTick(msLeft: Long) {
                 val sec = (msLeft / 1000L).toInt().coerceIn(0, 120)
-                countdownLabel.text = String.format("%02d:%02d", sec / 60, sec % 60)
+                countdownLabel.text = String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60)
                 progressBar.progress = sec
                 if (gentleFade) {
                     val elapsedSec = 120 - sec

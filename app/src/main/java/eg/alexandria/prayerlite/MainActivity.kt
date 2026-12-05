@@ -9,6 +9,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
@@ -34,6 +35,7 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.parseColor("#0D5F56")
 
         ensureAndroidPermissions()
 
@@ -211,21 +213,23 @@ class MainActivity : Activity() {
     }
 
     private fun resolveDisplayName(uri: Uri): String {
-        runCatching {
+        val queriedName = runCatching {
             contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0) {
-                        val name = cursor.getString(idx)
-                        if (!name.isNullOrBlank()) return name
-                    }
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else {
+                    null
                 }
             }
-        }
-        runCatching {
-            val title = RingtoneManager.getRingtone(this, uri)?.getTitle(this)
-            if (!title.isNullOrBlank()) return title
-        }
+        }.getOrNull()
+        if (!queriedName.isNullOrBlank()) return queriedName
+
+        val ringtoneTitle = runCatching {
+            RingtoneManager.getRingtone(this, uri)?.getTitle(this)
+        }.getOrNull()
+        if (!ringtoneTitle.isNullOrBlank()) return ringtoneTitle
+
         return uri.lastPathSegment?.substringAfterLast('/') ?: "Custom Ringtone"
     }
 
