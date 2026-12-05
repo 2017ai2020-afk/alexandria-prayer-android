@@ -1,6 +1,7 @@
 package eg.alexandria.prayerlite
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlarmManager
 import android.app.AlertDialog
@@ -8,8 +9,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.Typeface
 import android.media.RingtoneManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -17,152 +16,48 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.view.Gravity
-import android.widget.Button
-import android.widget.EditText
-import android.widget.ImageView
+import android.webkit.JavascriptInterface
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
-    private lateinit var statusView: TextView
+    private lateinit var webView: WebView
 
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val prefs = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
-
-        val iconView = ImageView(this).apply {
-            setImageResource(R.drawable.ic_launcher)
-            adjustViewBounds = true
-            layoutParams = LinearLayout.LayoutParams(160, 160).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = 24
-            }
-        }
-
-        val titleView = TextView(this).apply {
-            text = "Alexandria Prayer Lite"
-            textSize = 22f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER_HORIZONTAL
-            setTextColor(Color.parseColor("#0F172A"))
-        }
-
-        val subtitleView = TextView(this).apply {
-            text = "Weekly Wi-Fi Caching · 0 MB Idle RAM · Exact Alarms"
-            textSize = 13f
-            gravity = Gravity.CENTER_HORIZONTAL
-            setTextColor(Color.parseColor("#64748B"))
-            setPadding(0, 4, 0, 24)
-        }
-
-        statusView = TextView(this).apply {
-            text = "Armed · Weekly Wi-Fi Cache Active"
-            textSize = 14f
-            gravity = Gravity.CENTER_HORIZONTAL
-            setTextColor(Color.parseColor("#0F766E"))
-            setPadding(24, 16, 24, 16)
-            setBackgroundColor(Color.parseColor("#CCFBF1"))
-        }
-
-        val placeLabel = TextView(this).apply {
-            text = "Prayer Location"
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 24, 0, 8)
-        }
-
-        val placeBox = EditText(this).apply {
-            setText(AlexandriaSchedule.savedPlaceName(this@MainActivity))
-            hint = "City (e.g. Alexandria, Cairo, Mecca, London)"
-            textSize = 16f
-        }
-
-        val codeLabel = TextView(this).apply {
-            text = "Alarm Dismiss Stop Code"
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 16, 0, 8)
-        }
-
-        val codeBox = EditText(this).apply {
-            setText(prefs.getString("stop_code", "1234"))
-            hint = "4-digit stop code"
-            textSize = 16f
-        }
-
-        val syncBtn = Button(this).apply {
-            text = "Get Times & Sync (Wi-Fi Only)"
-            setOnClickListener {
-                prefs.edit().putString("stop_code", codeBox.text.toString().trim()).apply()
-                val typedPlace = placeBox.text.toString().trim().ifEmpty { "Alexandria, Egypt" }
-                checkWifiOrAskMobileData {
-                    statusView.text = "Syncing 7-day schedule via Wi-Fi..."
-                    thread {
-                        val nowMs = SntpSync.syncNow(this@MainActivity)
-                        AlexandriaSchedule.syncWeek(this@MainActivity, nowMs, typedPlace, force = true)
-                        AlarmScheduler.scheduleNext(this@MainActivity)
-                        val next = AlexandriaSchedule.nextAlarmTarget(this@MainActivity, nowMs, 15)
-                        runOnUiThread {
-                            statusView.text = if (next != null) {
-                                "Armed (${next.placeName}): ${next.id} (-15 min)"
-                            } else {
-                                "Armed for $typedPlace · Weekly cache ready"
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        val pickToneBtn = Button(this).apply {
-            text = "Choose Custom Alarm Ringtone"
-            setOnClickListener {
-                val picker = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                }
-                @Suppress("DEPRECATION")
-                startActivityForResult(picker, 401)
-            }
-        }
-
-        val testAlarmBtn = Button(this).apply {
-            text = "Test Alarm Screen Now"
-            setOnClickListener {
-                val alarmIntent = Intent(this@MainActivity, AlarmActivity::class.java).apply {
-                    putExtra("prayer_name", "Fajr (Test)")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                startActivity(alarmIntent)
-            }
-        }
-
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            fitsSystemWindows = true
-            setPadding(40, 48, 40, 48)
-            addView(iconView)
-            addView(titleView)
-            addView(subtitleView)
-            addView(statusView)
-            addView(placeLabel)
-            addView(placeBox)
-            addView(codeLabel)
-            addView(codeBox)
-            addView(syncBtn)
-            addView(pickToneBtn)
-            addView(testAlarmBtn)
-        }
-
-        val scrollView = ScrollView(this).apply {
-            addView(layout)
-        }
-
-        setContentView(scrollView)
 
         ensureAndroidPermissions()
+
+        webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.allowFileAccess = true
+            settings.allowContentAccess = true
+            settings.cacheMode = WebSettings.LOAD_DEFAULT
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean = false
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    pushCachedScheduleToWeb()
+                }
+            }
+            addJavascriptInterface(WebAppInterface(this@MainActivity), "AndroidBridge")
+            loadUrl("file:///android_asset/index.html")
+        }
+
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            fitsSystemWindows = true
+            addView(webView, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            ))
+        })
 
         thread {
             runCatching {
@@ -171,11 +66,28 @@ class MainActivity : Activity() {
                     AlexandriaSchedule.syncWeek(this@MainActivity, nowMs, null, false)
                 }
                 AlarmScheduler.scheduleNext(this@MainActivity)
-                val next = AlexandriaSchedule.nextAlarmTarget(this@MainActivity, nowMs, 15)
+                runOnUiThread { pushCachedScheduleToWeb() }
+            }
+        }
+    }
+
+    private fun pushCachedScheduleToWeb() {
+        val prefs = getSharedPreferences("alex_schedule_prefs", Context.MODE_PRIVATE)
+        val json = prefs.getString("week_json", null) ?: return
+        val place = prefs.getString("place_name", "Alexandria, Egypt") ?: "Alexandria, Egypt"
+        val escaped = json.replace("\\", "\\\\").replace("'", "\\'")
+        webView.evaluateJavascript("if (window.onNativeScheduleLoaded) { window.onNativeScheduleLoaded('$place', '$escaped'); }", null)
+    }
+
+    fun syncFromWeb(typedPlace: String) {
+        checkWifiOrAskMobileData {
+            thread {
+                val nowMs = SntpSync.syncNow(this@MainActivity)
+                AlexandriaSchedule.syncWeek(this@MainActivity, nowMs, typedPlace, force = true)
+                AlarmScheduler.scheduleNext(this@MainActivity)
                 runOnUiThread {
-                    if (next != null) {
-                        statusView.text = "Armed (${next.placeName}): ${next.id} (-15 min)"
-                    }
+                    pushCachedScheduleToWeb()
+                    webView.evaluateJavascript("if (window.onSyncComplete) { window.onSyncComplete(true); }", null)
                 }
             }
         }
@@ -248,6 +160,51 @@ class MainActivity : Activity() {
                 getSharedPreferences("alex_settings", Context.MODE_PRIVATE).edit()
                     .putString("ringtone_uri", uri.toString())
                     .apply()
+            }
+        }
+    }
+
+    override fun onBackPressed() {
+        if (::webView.isInitialized && webView.canGoBack()) {
+            webView.goBack()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
+    inner class WebAppInterface(private val activity: MainActivity) {
+        @JavascriptInterface
+        fun syncPrayerTimes(place: String) {
+            activity.runOnUiThread {
+                activity.syncFromWeb(place)
+            }
+        }
+
+        @JavascriptInterface
+        fun setStopCode(code: String) {
+            activity.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+                .edit().putString("stop_code", code.trim()).apply()
+        }
+
+        @JavascriptInterface
+        fun testAlarm() {
+            activity.runOnUiThread {
+                val alarmIntent = Intent(activity, AlarmActivity::class.java).apply {
+                    putExtra("prayer_name", "Fajr (Test)")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                activity.startActivity(alarmIntent)
+            }
+        }
+
+        @JavascriptInterface
+        fun chooseRingtone() {
+            activity.runOnUiThread {
+                val picker = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                    putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                }
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(picker, 401)
             }
         }
     }
