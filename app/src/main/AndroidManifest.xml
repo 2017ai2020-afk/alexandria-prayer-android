@@ -17,10 +17,10 @@
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
-        android:label="Alex Prayer Lite"
+        android:label="Prayer Times"
         android:icon="@drawable/ic_launcher"
         android:roundIcon="@drawable/ic_launcher"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        android:theme="@android:style/Theme.DeviceDefault.DayNight.NoActionBar">
 
         <activity
             android:name=".MainActivity"

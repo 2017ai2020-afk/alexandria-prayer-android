@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Alexandria Prayer Lite</title>
+  <title>Prayer Times</title>
   <style>
     :root {
       --bg: #F7F8F6;
@@ -32,12 +32,16 @@
       --card-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      max-width: 100%;
+      overflow-x: hidden;
+    }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.5;
-      padding-bottom: 70px;
+      padding-bottom: 76px;
       transition: background 0.2s, color 0.2s;
     }
     /* Sticky Top Header */
@@ -349,28 +353,13 @@
     /* Hero Card Footer */
     .hero-footer {
       border-top: 1px solid var(--border);
-      padding-top: 20px;
+      padding-top: 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 10px;
     }
-    .btn-arm-audio {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      background: #0D5F56;
-      color: #FFFFFF;
-      border: none;
-      padding: 10px 22px;
-      border-radius: 12px;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background 0.15s;
-    }
-    .btn-arm-audio:hover { background: #09403A; }
     .authority-note {
       font-size: 13px;
       color: var(--text-muted);
@@ -382,6 +371,8 @@
       grid-template-columns: 1fr 1fr;
       gap: 24px;
       align-items: start;
+      width: 100%;
+      max-width: 100%;
     }
     @media (max-width: 920px) {
       .main-grid {
@@ -394,9 +385,13 @@
       background: var(--card-bg);
       border: 1px solid var(--border);
       border-radius: 28px;
-      padding: 26px 28px;
+      padding: 24px 22px;
       box-shadow: var(--card-shadow);
       margin-bottom: 24px;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      overflow: hidden;
     }
     .card-header-row {
       display: flex;
@@ -407,16 +402,23 @@
       padding-bottom: 18px;
       border-bottom: 1px solid var(--border);
       margin-bottom: 18px;
+      min-width: 0;
+    }
+    .card-header-row > div {
+      min-width: 0;
+      flex: 1 1 180px;
     }
     .card-title {
       font-size: 20px;
       font-weight: 700;
       color: var(--text);
+      word-break: break-word;
     }
     .card-subtitle {
       font-size: 13px;
       color: var(--text-muted);
       margin-top: 3px;
+      word-break: break-word;
     }
 
     /* Segmented view pills */
@@ -544,20 +546,25 @@
     /* Lead Time Buttons */
     .lead-pills {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 10px;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
       margin: 12px 0 20px 0;
+      width: 100%;
     }
     .pill-btn {
-      height: 46px;
+      height: 44px;
+      padding: 0 4px;
       border-radius: 12px;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 600;
       border: 1px solid var(--border);
       background: var(--card-bg);
       color: var(--text);
       cursor: pointer;
       transition: all 0.15s;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .pill-btn.active {
       background: #0D5F56;
@@ -571,14 +578,18 @@
       align-items: center;
       gap: 10px;
       margin-top: 12px;
+      width: 100%;
+      min-width: 0;
     }
     .stopcode-input {
-      flex: 1;
+      flex: 1 1 0%;
+      min-width: 0;
+      width: 100%;
       height: 46px;
       background: var(--card-sub);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 0 16px;
+      padding: 0 14px;
       font-size: 16px;
       font-weight: 600;
       color: var(--text);
@@ -587,7 +598,7 @@
     }
     .btn-save-code {
       height: 46px;
-      padding: 0 20px;
+      padding: 0 16px;
       background: var(--card-bg);
       border: 1px solid var(--border);
       border-radius: 12px;
@@ -596,26 +607,42 @@
       color: var(--text);
       cursor: pointer;
       white-space: nowrap;
+      flex-shrink: 0;
       transition: background 0.15s;
     }
     .btn-save-code:hover { background: var(--card-sub); }
+
+    .ringtone-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      min-width: 0;
+    }
+    .ringtone-header-row > div {
+      flex: 1 1 180px;
+      min-width: 0;
+    }
 
     /* Ringtone List */
     .ringtone-list {
       border: 1px solid var(--border);
       border-radius: 16px;
       overflow: hidden;
-      margin: 14px 0 20px 0;
+      margin: 14px 0 18px 0;
+      width: 100%;
     }
     .ringtone-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 14px 16px;
+      padding: 13px 14px;
       border-bottom: 1px solid var(--border);
       background: var(--card-bg);
       cursor: pointer;
-      gap: 12px;
+      gap: 10px;
+      min-width: 0;
     }
     .ringtone-row:last-child { border-bottom: none; }
     .ringtone-row.active {
@@ -642,13 +669,16 @@
       background: #FFFFFF;
     }
     .ringtone-info {
-      flex: 1;
+      flex: 1 1 0%;
       min-width: 0;
     }
     .ringtone-name {
       font-size: 15px;
       font-weight: 700;
       color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .ringtone-desc {
       font-size: 12px;
@@ -677,30 +707,41 @@
     /* Checkbox & Volume */
     .checkbox-row {
       display: flex;
-      align-items: center;
-      gap: 12px;
+      align-items: flex-start;
+      gap: 10px;
       margin-bottom: 14px;
       cursor: pointer;
       font-size: 14px;
       font-weight: 500;
       color: var(--text);
+      min-width: 0;
     }
     .checkbox-row input {
       width: 18px;
       height: 18px;
+      margin-top: 2px;
       accent-color: #0D5F56;
       cursor: pointer;
+      flex-shrink: 0;
+    }
+    .checkbox-row span {
+      min-width: 0;
+      word-break: break-word;
     }
     .volume-row {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: 12px;
       margin-bottom: 16px;
       font-size: 14px;
       color: var(--text-muted);
+      width: 100%;
+      min-width: 0;
     }
     .volume-slider {
-      flex: 1;
+      flex: 1 1 0%;
+      min-width: 0;
+      width: 100%;
       accent-color: #0D5F56;
       cursor: pointer;
     }
@@ -710,19 +751,25 @@
       color: var(--text);
       min-width: 40px;
       text-align: right;
+      flex-shrink: 0;
     }
 
     /* 7-Day Table */
+    .cache-table-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
     .cache-table {
       width: 100%;
       border-collapse: collapse;
-      margin-top: 14px;
+      margin-top: 8px;
     }
     .cache-table th, .cache-table td {
-      padding: 10px 8px;
+      padding: 9px 6px;
       text-align: left;
-      font-size: 13px;
+      font-size: 12px;
       border-bottom: 1px solid var(--border);
+      white-space: nowrap;
     }
     .cache-table th {
       color: var(--text-muted);
@@ -745,17 +792,26 @@
       border-top: 1px solid var(--border);
       z-index: 50;
     }
-    @media (max-width: 640px) {
+    @media (max-width: 920px) {
       .mobile-nav-bar {
         display: grid;
         grid-template-columns: repeat(2, 1fr);
       }
       .nav-links { display: none; }
-      .hero-card { padding: 20px 18px; border-radius: 20px; }
-      .section-card { padding: 20px 18px; border-radius: 20px; }
-      .top-header { padding: 0 16px; }
-      .clock-digits { font-size: 44px; }
-      .alarm-digits { font-size: 32px; }
+    }
+    @media (max-width: 640px) {
+      .container { padding: 14px 12px; }
+      .hero-card { padding: 18px 16px; border-radius: 20px; }
+      .section-card { padding: 18px 16px; border-radius: 20px; }
+      .top-header { padding: 0 12px; gap: 8px; }
+      .btn-test { padding: 8px 14px; font-size: 13px; }
+      .clock-digits { font-size: 40px; }
+      .alarm-digits { font-size: 30px; }
+      .alarm-box { padding: 14px 14px; gap: 14px; }
+      .gauge-wrap, .gauge-svg { width: 74px; height: 74px; }
+      .search-box { flex-wrap: wrap; }
+      .search-input-wrap { min-width: 180px; }
+      .btn-get-times { width: 100%; }
     }
     .m-nav-item {
       display: flex;
@@ -776,11 +832,11 @@
   </style>
 </head>
 <body>
-  <!-- Header Bar -->
-  <header class="top-header">
-    <div class="brand" onclick="switchTab('schedule')">
-      <div class="mosque-logo">
-        <svg width="22" height="22" viewBox="0 0 108 108" fill="none">
+  <!-- 3-Second Animated Splash Screen -->
+  <div id="splash-screen" style="position: fixed; inset: 0; z-index: 9999; background: #0D5F56; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: opacity 0.8s ease; opacity: 1;">
+    <div style="display: flex; flex-direction: column; align-items: center; text-align: center; animation: splashFadeIn 1s ease forwards;">
+      <div style="width: 110px; height: 110px; border-radius: 32px; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.25); display: flex; align-items: center; justify-content: center; box-shadow: 0 20px 40px rgba(0,0,0,0.3); margin-bottom: 24px;">
+        <svg width="64" height="64" viewBox="0 0 108 108" fill="none">
           <path d="M70,18 C65,18 61,22 61,27 C61,32 65,36 70,36 C72,36 73.5,35.5 74.8,34.6 C71.5,34.8 68.8,32 68.8,28.5 C68.8,25 71.5,22.2 74.8,22.4 C73.5,21.5 72,18 70,18 Z" fill="#FDE68A"/>
           <path d="M16,86 h76 v4 h-76 z" fill="#E2E8F0"/>
           <path d="M32,60 h44 v26 h-44 z" fill="#FFFFFF"/>
@@ -792,7 +848,52 @@
           <path d="M48,86 V72 C48,67 60,67 60,72 V86 Z" fill="#0D5F56"/>
         </svg>
       </div>
-      <span>Alexandria Prayer</span>
+      <h1 style="font-size: 38px; font-weight: 800; color: #FFFFFF; letter-spacing: -0.5px; margin-bottom: 12px;">Prayer Times</h1>
+      <p id="splash-subtitle" style="font-size: 14px; font-weight: 700; color: #FDE68A; letter-spacing: 2px; text-transform: uppercase; opacity: 0; transition: opacity 0.8s ease;">Get ready to pray</p>
+    </div>
+  </div>
+  <style>
+    @keyframes splashFadeIn {
+      0% { opacity: 0; transform: scale(0.92); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+  </style>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      setTimeout(() => {
+        const sub = document.getElementById('splash-subtitle');
+        if (sub) sub.style.opacity = '1';
+      }, 1000);
+      setTimeout(() => {
+        const splash = document.getElementById('splash-screen');
+        if (splash) {
+          splash.style.opacity = '0';
+          setTimeout(() => splash.remove(), 800);
+        }
+      }, 3000);
+    });
+  </script>
+
+  <!-- Header Bar -->
+  <header class="top-header">
+    <div class="brand" onclick="switchTab('schedule')" style="display: flex; align-items: center; gap: 12px; cursor: pointer; margin: 0 auto;">
+      <div class="mosque-logo" style="width: 38px; height: 38px;">
+        <svg width="24" height="24" viewBox="0 0 108 108" fill="none">
+          <path d="M70,18 C65,18 61,22 61,27 C61,32 65,36 70,36 C72,36 73.5,35.5 74.8,34.6 C71.5,34.8 68.8,32 68.8,28.5 C68.8,25 71.5,22.2 74.8,22.4 C73.5,21.5 72,18 70,18 Z" fill="#FDE68A"/>
+          <path d="M16,86 h76 v4 h-76 z" fill="#E2E8F0"/>
+          <path d="M32,60 h44 v26 h-44 z" fill="#FFFFFF"/>
+          <path d="M22,48 h6 v38 h-6 z" fill="#FFFFFF"/>
+          <path d="M21,48 L25,38 L29,48 Z" fill="#FFFFFF"/>
+          <path d="M80,48 h6 v38 h-6 z" fill="#FFFFFF"/>
+          <path d="M79,48 L83,38 L87,48 Z" fill="#FFFFFF"/>
+          <path d="M36,60 C36,43 47,42 54,34 C61,42 72,43 72,60 Z" fill="#FFFFFF"/>
+          <path d="M48,86 V72 C48,67 60,67 60,72 V86 Z" fill="#0D5F56"/>
+        </svg>
+      </div>
+      <div style="display: flex; flex-direction: column; align-items: center;">
+        <span style="font-size: 20px; font-weight: 800; line-height: 1.1; letter-spacing: -0.3px; color: var(--text);">Prayer Times</span>
+        <span style="font-size: 11px; font-weight: 800; color: var(--teal); letter-spacing: 0.4px; text-transform: uppercase; margin-top: 2px;">Get ready to pray</span>
+      </div>
     </div>
 
     <nav class="nav-links">
@@ -806,7 +907,7 @@
   <main class="container">
     <!-- Sub-header -->
     <div class="sub-bar">
-      <span class="sub-text">15-min pre-prayer alert · 2-min auto-stop · Code protected</span>
+      <span class="sub-text" id="sub-bar-text">15-min pre-prayer alert · 2-min auto-stop · Code protected</span>
       <button class="dark-btn" onclick="toggleTheme()" id="dark-btn">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
@@ -815,17 +916,17 @@
       </button>
     </div>
 
-    <!-- Main Hero Card (Matches Capture.1JPG_1832b11b.JPG) -->
+    <!-- Main Hero Card -->
     <section class="hero-card" id="hero-card">
       <div class="hero-top-row">
         <div class="meta-text" id="meta-row">
           <strong id="meta-city">Alexandria, Egypt</strong> · <span id="meta-date">Sat, Dec 5, 2026</span> · <span id="meta-cache">Local 7-day cache</span>
         </div>
-        <button class="btn-sync-time" onclick="triggerSync()">
+        <button class="btn-sync-time" id="btn-sync-time" onclick="triggerTimeSync()">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
           </svg>
-          <span>Sync Internet Time</span>
+          <span id="sync-time-label">Sync Internet Time</span>
         </button>
       </div>
 
@@ -836,10 +937,11 @@
             <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
             <circle cx="12" cy="10" r="3"></circle>
           </svg>
-          <input type="text" id="place-input" class="search-input" value="Alexandria, Egypt" placeholder="Enter city or place">
+          <input type="text" id="place-input" class="search-input" value="Alexandria, Egypt" placeholder="Enter city or place (e.g. Cairo, Mecca)">
         </div>
-        <button class="btn-get-times" onclick="triggerSync()">Get Times</button>
+        <button class="btn-get-times" id="btn-get-times" onclick="triggerPlaceSync()">Get Times</button>
       </div>
+      <p id="place-error" style="display: none; color: #DC2626; font-size: 13px; font-weight: 600; margin-top: -14px; margin-bottom: 16px;"></p>
 
       <!-- Clock & Alarm Side-by-Side -->
       <div class="clock-alarm-row">
@@ -850,7 +952,7 @@
             <span class="clock-period" id="clock-period">AM</span>
           </div>
           <p class="clock-meta" id="clock-meta">
-            NIST Atomic Clock (Stratum 1 · time.nist.gov) · 272ms sync · Device clock matches internet
+            Syncing atomic NTP clock...
           </p>
         </div>
 
@@ -875,14 +977,8 @@
 
       <!-- Card Footer -->
       <div class="hero-footer">
-        <button class="btn-arm-audio" onclick="toggleArmAudio()" id="arm-audio-btn">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-            <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-          </svg>
-          <span id="arm-label">Tap to Arm Alarm Audio</span>
-        </button>
-        <span class="authority-note">Egyptian General Authority of Survey</span>
+        <span style="font-size: 13px; font-weight: 600; color: var(--teal-text);">Native Android Alarm Armed</span>
+        <span class="authority-note" id="authority-note">Egyptian General Authority of Survey</span>
       </div>
     </section>
 
@@ -892,8 +988,8 @@
       <section class="section-card" id="schedule-panel">
         <div class="card-header-row">
           <div>
-            <h2 class="card-title">Alexandria, Egypt Prayer Schedule</h2>
-            <p class="card-subtitle">25 Jumada al-Akhirah 1448 AH · Sunrise 6:44 AM</p>
+            <h2 class="card-title" id="schedule-card-title">Alexandria, Egypt Prayer Schedule</h2>
+            <p class="card-subtitle" id="schedule-card-subtitle">25 Jumada al-Akhirah 1448 AH · Sunrise 6:44 AM</p>
           </div>
 
           <div class="segmented-control">
@@ -999,24 +1095,20 @@
         <!-- 7-Day Week Cache View (Hidden by default) -->
         <div id="week-cache-container" style="display: none;">
           <div style="background: var(--card-sub); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; font-size: 13px; color: var(--text-muted); margin-bottom: 12px;">
-            <strong style="color: var(--text);">7 days stored offline locally</strong> · Verified Egypt Survey Data
+            <strong style="color: var(--text);">7 days stored offline locally</strong> · <span id="cache-city-note">Verified Schedule Data</span>
           </div>
-          <table class="cache-table">
-            <thead>
-              <tr>
-                <th>Date</th><th>Fajr</th><th>Dhuhr</th><th>Asr</th><th>Maghrib</th><th>Isha</th>
-              </tr>
-            </thead>
-            <tbody id="cache-table-body">
-              <tr><td>Sat 12-05</td><td>05:11</td><td>11:51</td><td>14:39</td><td>16:57</td><td>18:21</td></tr>
-              <tr><td>Sun 12-06</td><td>05:12</td><td>11:51</td><td>14:39</td><td>16:57</td><td>18:21</td></tr>
-              <tr><td>Mon 12-07</td><td>05:13</td><td>11:52</td><td>14:39</td><td>16:57</td><td>18:22</td></tr>
-              <tr><td>Tue 12-08</td><td>05:13</td><td>11:52</td><td>14:40</td><td>16:57</td><td>18:22</td></tr>
-              <tr><td>Wed 12-09</td><td>05:14</td><td>11:53</td><td>14:40</td><td>16:58</td><td>18:22</td></tr>
-              <tr><td>Thu 12-10</td><td>05:15</td><td>11:53</td><td>14:40</td><td>16:58</td><td>18:23</td></tr>
-              <tr><td>Fri 12-11</td><td>05:15</td><td>11:54</td><td>14:41</td><td>16:58</td><td>18:23</td></tr>
-            </tbody>
-          </table>
+          <div class="cache-table-wrap">
+            <table class="cache-table">
+              <thead>
+                <tr>
+                  <th>Date</th><th>Fajr</th><th>Dhuhr</th><th>Asr</th><th>Maghrib</th><th>Isha</th>
+                </tr>
+              </thead>
+              <tbody id="cache-table-body">
+                <tr><td>Today</td><td>05:11</td><td>11:51</td><td>14:39</td><td>16:57</td><td>18:21</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 
@@ -1076,7 +1168,7 @@
 
         <!-- Ringtone Selection -->
         <div style="border-top: 1px solid var(--border); padding-top: 18px; margin-top: 18px;">
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+          <div class="ringtone-header-row">
             <div>
               <p style="font-size: 15px; font-weight: 700; color: var(--text);">Choose Alarm Ringtone</p>
               <p style="font-size: 13px; color: var(--text-muted); margin-top: 2px;">Select a built-in chime or upload your own MP3 / WAV / M4A file.</p>
@@ -1093,12 +1185,26 @@
           </div>
 
           <div class="ringtone-list">
+            <!-- Custom Ringtone Row (Shown when chosen) -->
+            <div class="ringtone-row" id="tone-custom" style="display: none;" onclick="selectTone('custom')">
+              <div class="radio-circle"><span class="radio-inner-dot" style="display: none;"></span></div>
+              <div class="ringtone-info">
+                <p class="ringtone-name" id="custom-tone-name">Custom Ringtone</p>
+                <p class="ringtone-desc" id="custom-tone-desc">Selected audio file · Saved offline</p>
+              </div>
+              <button class="btn-preview-tone" onclick="toggleTonePreview('custom', event)" id="preview-btn-custom" aria-label="Preview custom ringtone">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                  <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                </svg>
+              </button>
+            </div>
+
             <!-- Tone 1: Soft Medina Chime -->
             <div class="ringtone-row active" id="tone-medina" onclick="selectTone('medina')">
               <div class="radio-circle"><span class="radio-inner-dot"></span></div>
               <div class="ringtone-info">
                 <p class="ringtone-name">Soft Medina Chime</p>
-                <p class="ringtone-desc">Warm, calm harmonic chime ideal for Fajr and quiet rooms...</p>
+                <p class="ringtone-desc">Warm, calm harmonic chime ideal for Fajr and quiet rooms</p>
               </div>
               <button class="btn-preview-tone" onclick="toggleTonePreview('medina', event)" id="preview-btn-medina">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
@@ -1112,7 +1218,7 @@
               <div class="radio-circle"><span class="radio-inner-dot" style="display: none;"></span></div>
               <div class="ringtone-info">
                 <p class="ringtone-name">Crisp Alarm Bell</p>
-                <p class="ringtone-desc">Clear rhythmic pulse that cuts through background noise...</p>
+                <p class="ringtone-desc">Clear rhythmic pulse that cuts through background noise</p>
               </div>
               <button class="btn-preview-tone" onclick="toggleTonePreview('bell', event)" id="preview-btn-bell">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
@@ -1136,9 +1242,14 @@
             </div>
           </div>
 
+          <!-- Selected Ringtone Summary Badge -->
+          <p id="selected-tone-summary" style="font-size: 13px; font-weight: 600; color: var(--teal-text); margin-bottom: 14px; word-break: break-word;">
+            Selected ringtone: Soft Medina Chime
+          </p>
+
           <!-- Gentle Fade-in Checkbox -->
           <label class="checkbox-row">
-            <input type="checkbox" checked id="chk-fade-in">
+            <input type="checkbox" checked id="chk-fade-in" onchange="toggleFadeIn()">
             <span>Gentle 12s volume fade-in (great for Fajr)</span>
           </label>
 
@@ -1152,7 +1263,7 @@
           <!-- Wi-Fi Sync Checkbox -->
           <div style="border-top: 1px solid var(--border); padding-top: 14px;">
             <label class="checkbox-row" style="margin-bottom: 0;">
-              <input type="checkbox" checked id="chk-wifi-sync">
+              <input type="checkbox" checked id="chk-wifi-sync" onchange="toggleWifiSync()">
               <span>Sync clock &amp; 7-day schedule on Wi-Fi only (ask once if mobile data needed)</span>
             </label>
           </div>
@@ -1174,7 +1285,6 @@
   </nav>
 
   <script>
-    // State
     const PRAYERS_DATA = [
       { id: 'Fajr', ar: 'الفجر', h: 5, m: 11 },
       { id: 'Dhuhr', ar: 'الظهر', h: 11, m: 51 },
@@ -1184,13 +1294,29 @@
     ];
 
     let currentTab = 'schedule';
-    let leadMinutes = 15;
-    let selectedTone = 'medina';
+    let currentPlace = localStorage.getItem('alex_place') || 'Alexandria, Egypt';
+    let currentTimezone = localStorage.getItem('alex_tz') || 'Africa/Cairo';
+    let leadMinutes = parseInt(localStorage.getItem('alex_lead_min') || '15', 10) || 15;
+    let selectedTone = localStorage.getItem('alex_tone') || 'medina';
+    let customToneName = localStorage.getItem('alex_custom_tone_name') || '';
+    let customBlobUrl = null;
+    let previewAudioEl = null;
     let prayerEnabled = { Fajr: true, Dhuhr: true, Asr: true, Maghrib: true, Isha: true };
-    let audioArmed = false;
     let isPreviewing = false;
+    let previewingId = null;
     let audioCtx = null;
     let previewOscs = [];
+
+    // Monotonic NTP clock anchor
+    let syncedUtcBase = null;
+    let syncedPerfBase = 0;
+
+    function getExactNowMs() {
+      if (syncedUtcBase !== null) {
+        return syncedUtcBase + (performance.now() - syncedPerfBase);
+      }
+      return Date.now();
+    }
 
     function initTheme() {
       const isDark = localStorage.getItem('alex_dark') === 'true';
@@ -1214,7 +1340,6 @@
       currentTab = tab;
       const isMobile = window.innerWidth <= 920;
 
-      // Update Nav Buttons
       ['schedule', 'alarm'].forEach(t => {
         const topBtn = document.getElementById('tab-btn-' + t);
         const mBtn = document.getElementById('m-nav-' + t);
@@ -1231,12 +1356,8 @@
       } else {
         schedPanel.style.display = 'block';
         alarmPanel.style.display = 'block';
-        if (tab === 'alarm') {
-          alarmPanel.scrollIntoView({ behavior: 'smooth' });
-        } else {
-          schedPanel.scrollIntoView({ behavior: 'smooth' });
-        }
       }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     window.addEventListener('resize', () => {
@@ -1252,16 +1373,25 @@
 
     function setLeadMinutes(mins) {
       leadMinutes = mins;
+      localStorage.setItem('alex_lead_min', String(mins));
       [10, 15, 20, 30].forEach(m => {
         const el = document.getElementById('lead-' + m);
         if (el) el.classList.toggle('active', m === mins);
       });
+      document.getElementById('sub-bar-text').textContent = mins + '-min pre-prayer alert · 2-min auto-stop · Code protected';
+      if (window.AndroidBridge && window.AndroidBridge.setLeadMinutes) {
+        window.AndroidBridge.setLeadMinutes(mins);
+      }
       renderClockAndPrayers();
     }
 
     function togglePrayerAlarm(id) {
       const chk = document.getElementById('chk-' + id);
       prayerEnabled[id] = chk.checked;
+      localStorage.setItem('alex_enabled_' + id, chk.checked ? '1' : '0');
+      if (window.AndroidBridge && window.AndroidBridge.setPrayerEnabled) {
+        window.AndroidBridge.setPrayerEnabled(id, chk.checked);
+      }
       renderClockAndPrayers();
     }
 
@@ -1276,9 +1406,18 @@
       setTimeout(() => { toast.style.display = 'none'; }, 2500);
     }
 
+    function getToneDisplayName(tone) {
+      if (tone === 'custom') return customToneName || 'Custom Ringtone';
+      if (tone === 'bell') return 'Crisp Alarm Bell';
+      if (tone === 'ascending') return 'Gentle Ascending Tone';
+      return 'Soft Medina Chime';
+    }
+
     function selectTone(tone) {
+      if (tone === 'custom' && !customToneName) return;
       selectedTone = tone;
-      ['medina', 'bell', 'ascending'].forEach(t => {
+      localStorage.setItem('alex_tone', tone);
+      ['custom', 'medina', 'bell', 'ascending'].forEach(t => {
         const row = document.getElementById('tone-' + t);
         if (row) {
           const active = (t === tone);
@@ -1287,13 +1426,41 @@
           if (dot) dot.style.display = active ? 'block' : 'none';
         }
       });
+      const summary = document.getElementById('selected-tone-summary');
+      if (summary) {
+        summary.textContent = 'Selected ringtone: ' + getToneDisplayName(tone);
+      }
+      if (window.AndroidBridge && window.AndroidBridge.setSelectedTone) {
+        window.AndroidBridge.setSelectedTone(tone);
+      }
     }
 
     function updateVolume(val) {
       document.getElementById('vol-label').textContent = val + '%';
+      localStorage.setItem('alex_vol', String(val));
+      if (window.AndroidBridge && window.AndroidBridge.setAudioPrefs) {
+        const fadeIn = document.getElementById('chk-fade-in').checked;
+        window.AndroidBridge.setAudioPrefs(selectedTone, fadeIn, parseInt(val, 10) || 85);
+      }
     }
 
-    // Web Audio Synthesizer
+    function toggleFadeIn() {
+      const fadeIn = document.getElementById('chk-fade-in').checked;
+      localStorage.setItem('alex_fade', fadeIn ? '1' : '0');
+      if (window.AndroidBridge && window.AndroidBridge.setAudioPrefs) {
+        const vol = parseInt(document.getElementById('vol-slider').value, 10) || 85;
+        window.AndroidBridge.setAudioPrefs(selectedTone, fadeIn, vol);
+      }
+    }
+
+    function toggleWifiSync() {
+      const wifiOnly = document.getElementById('chk-wifi-sync').checked;
+      localStorage.setItem('alex_wifi_only', wifiOnly ? '1' : '0');
+      if (window.AndroidBridge && window.AndroidBridge.setWifiOnly) {
+        window.AndroidBridge.setWifiOnly(wifiOnly);
+      }
+    }
+
     function getAudioContext() {
       if (!audioCtx) {
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1308,7 +1475,7 @@
       if (e) e.stopPropagation();
       selectTone(tone);
 
-      if (isPreviewing) {
+      if (isPreviewing && previewingId === tone) {
         stopTonePreview();
         return;
       }
@@ -1318,8 +1485,16 @@
     function stopTonePreview() {
       previewOscs.forEach(o => { try { o.stop(); } catch(err){} });
       previewOscs = [];
+      if (previewAudioEl) {
+        try { previewAudioEl.pause(); previewAudioEl.currentTime = 0; } catch(err){}
+        previewAudioEl = null;
+      }
+      if (window.AndroidBridge && window.AndroidBridge.stopCustomPreview) {
+        window.AndroidBridge.stopCustomPreview();
+      }
       isPreviewing = false;
-      ['medina', 'bell', 'ascending'].forEach(t => {
+      previewingId = null;
+      ['custom', 'medina', 'bell', 'ascending'].forEach(t => {
         const btn = document.getElementById('preview-btn-' + t);
         if (btn) btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>';
       });
@@ -1328,8 +1503,24 @@
     function playTonePreview(tone) {
       stopTonePreview();
       isPreviewing = true;
+      previewingId = tone;
       const btn = document.getElementById('preview-btn-' + tone);
       if (btn) btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12"></rect></svg>';
+
+      if (tone === 'custom') {
+        if (window.AndroidBridge && window.AndroidBridge.previewCustomRingtone) {
+          window.AndroidBridge.previewCustomRingtone();
+          setTimeout(() => { if (isPreviewing && previewingId === 'custom') stopTonePreview(); }, 4000);
+          return;
+        }
+        if (customBlobUrl) {
+          previewAudioEl = new Audio(customBlobUrl);
+          previewAudioEl.volume = (parseInt(document.getElementById('vol-slider').value, 10) || 85) / 100;
+          previewAudioEl.play().catch(() => {});
+          setTimeout(() => { if (isPreviewing && previewingId === 'custom') stopTonePreview(); }, 4000);
+          return;
+        }
+      }
 
       const ctx = getAudioContext();
       const now = ctx.currentTime;
@@ -1350,38 +1541,24 @@
         previewOscs.push(osc);
       };
 
-      if (tone === 'medina') {
-        playNote(523.25, 0, 0.7, 'sine');
-        playNote(659.25, 0.22, 0.7, 'sine');
-        playNote(783.99, 0.44, 0.9, 'triangle');
-      } else if (tone === 'bell') {
+      if (tone === 'bell') {
         playNote(880, 0, 0.16, 'triangle');
         playNote(880, 0.22, 0.16, 'triangle');
         playNote(880, 0.44, 0.16, 'triangle');
         playNote(1046.5, 0.7, 0.32, 'sine');
-      } else {
+      } else if (tone === 'ascending') {
         playNote(440, 0, 0.45, 'sine');
         playNote(554.37, 0.32, 0.45, 'sine');
         playNote(659.25, 0.64, 0.75, 'sine');
+      } else {
+        playNote(523.25, 0, 0.7, 'sine');
+        playNote(659.25, 0.22, 0.7, 'sine');
+        playNote(783.99, 0.44, 0.9, 'triangle');
       }
 
       setTimeout(() => {
         if (isPreviewing) stopTonePreview();
       }, 1800);
-    }
-
-    function toggleArmAudio() {
-      audioArmed = !audioArmed;
-      const btn = document.getElementById('arm-audio-btn');
-      const lbl = document.getElementById('arm-label');
-      if (audioArmed) {
-        btn.style.background = '#0F766E';
-        lbl.textContent = 'Audio Alarm Armed';
-        getAudioContext();
-      } else {
-        btn.style.background = '#0D5F56';
-        lbl.textContent = 'Tap to Arm Alarm Audio';
-      }
     }
 
     function format12Hour(h, m) {
@@ -1399,24 +1576,50 @@
       return { h: outH, m: outM };
     }
 
+    function getZoneClockParts(nowMs, tzId) {
+      const dt = new Date(nowMs);
+      try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: tzId || 'Africa/Cairo',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false
+        }).formatToParts(dt);
+        const h24 = parseInt(parts.find(p => p.type === 'hour')?.value || String(dt.getHours()), 10) % 24;
+        const m = parseInt(parts.find(p => p.type === 'minute')?.value || String(dt.getMinutes()), 10);
+        const s = parseInt(parts.find(p => p.type === 'second')?.value || String(dt.getSeconds()), 10);
+        const dateStr = new Intl.DateTimeFormat('en-US', {
+          timeZone: tzId || 'Africa/Cairo',
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric'
+        }).format(dt);
+        return { h24, m, s, dateStr };
+      } catch (e) {
+        return {
+          h24: dt.getHours(),
+          m: dt.getMinutes(),
+          s: dt.getSeconds(),
+          dateStr: dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+        };
+      }
+    }
+
     function renderClockAndPrayers() {
-      const now = new Date();
-      let hours = now.getHours();
-      const minutes = String(now.getMinutes()).padStart(2, '0');
-      const seconds = String(now.getSeconds()).padStart(2, '0');
-      const period = hours >= 12 ? 'PM' : 'AM';
-      hours = hours % 12;
-      hours = hours ? hours : 12;
-      const hh = String(hours).padStart(2, '0');
+      const nowMs = getExactNowMs();
+      const { h24, m, s, dateStr } = getZoneClockParts(nowMs, currentTimezone);
+      const period = h24 >= 12 ? 'PM' : 'AM';
+      let h12 = h24 % 12;
+      if (h12 === 0) h12 = 12;
 
-      document.getElementById('clock-digits').textContent = hh + ':' + minutes + ':' + seconds;
+      document.getElementById('clock-digits').textContent =
+        String(h12).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
       document.getElementById('clock-period').textContent = period;
+      document.getElementById('meta-date').textContent = dateStr;
 
-      const dateFmt = now.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
-      document.getElementById('meta-date').textContent = dateFmt;
-
-      // Update 5 prayer items subtext
-      const nowTotalSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+      const nowTotalSec = h24 * 3600 + m * 60 + s;
       let nextCandidate = null;
       let minDiff = Infinity;
 
@@ -1433,22 +1636,22 @@
           subEl.textContent = isArmed ? ('Alarm ' + alarm12Str + ' (-' + leadMinutes + 'm)') : 'Alarm muted';
         }
 
-        const pTotalSec = p.h * 3600 + p.m * 60;
-        let diff = pTotalSec - nowTotalSec;
-        if (diff > 0 && diff < minDiff) {
-          minDiff = diff;
-          nextCandidate = { ...p, diff };
+        if (isArmed) {
+          const pTotalSec = p.h * 3600 + p.m * 60;
+          const diff = pTotalSec - nowTotalSec;
+          if (diff > 0 && diff < minDiff) {
+            minDiff = diff;
+            nextCandidate = { ...p, diff };
+          }
         }
       });
 
       if (!nextCandidate) {
-        // Roll over to Fajr tomorrow
-        const fajr = PRAYERS_DATA[0];
-        const diff = (24 * 3600 - nowTotalSec) + (fajr.h * 3600 + fajr.m * 60);
-        nextCandidate = { ...fajr, diff };
+        const armedFirst = PRAYERS_DATA.find(p => prayerEnabled[p.id]) || PRAYERS_DATA[0];
+        const diff = (24 * 3600 - nowTotalSec) + (armedFirst.h * 3600 + armedFirst.m * 60);
+        nextCandidate = { ...armedFirst, diff };
       }
 
-      // Update next badges
       PRAYERS_DATA.forEach(p => {
         const item = document.getElementById('item-' + p.id);
         if (item) {
@@ -1458,13 +1661,20 @@
         }
       });
 
-      // Update countdown hero
+      const anyArmed = PRAYERS_DATA.some(p => prayerEnabled[p.id]);
+      if (!anyArmed) {
+        document.getElementById('alarm-sub').textContent = 'No armed prayers';
+        document.getElementById('alarm-digits').textContent = '--:--:--';
+        document.getElementById('alarm-adhan').textContent = 'Enable at least one prayer below';
+        document.getElementById('gauge-circle').style.strokeDashoffset = '301.6';
+        return;
+      }
+
       const alarmDiff = Math.max(0, nextCandidate.diff - leadMinutes * 60);
       document.getElementById('alarm-sub').textContent = 'Next alarm · ' + leadMinutes + 'm before ' + nextCandidate.id;
       document.getElementById('alarm-digits').textContent = formatCountdown(alarmDiff);
       document.getElementById('alarm-adhan').textContent = nextCandidate.id + ' adhan in ' + formatCountdown(nextCandidate.diff);
 
-      // Gauge progress
       const totalWindow = 6 * 3600;
       const ratio = Math.max(0.05, Math.min(1, 1 - (alarmDiff / totalWindow)));
       const circumference = 301.6;
@@ -1478,12 +1688,33 @@
       return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
     }
 
-    function triggerSync() {
+    function triggerTimeSync() {
+      const btn = document.getElementById('btn-sync-time');
+      const lbl = document.getElementById('sync-time-label');
+      btn.disabled = true;
+      lbl.textContent = 'Syncing...';
+      if (window.AndroidBridge && window.AndroidBridge.syncInternetTime) {
+        window.AndroidBridge.syncInternetTime();
+      } else {
+        setTimeout(() => {
+          btn.disabled = false;
+          lbl.textContent = 'Sync Internet Time';
+        }, 600);
+      }
+    }
+
+    function triggerPlaceSync() {
       const place = document.getElementById('place-input').value.trim() || 'Alexandria, Egypt';
-      document.getElementById('meta-city').textContent = place;
-      document.getElementById('clock-title').textContent = 'Exact Internet Clock (' + place + ' · Africa/Cairo)';
+      const errEl = document.getElementById('place-error');
+      errEl.style.display = 'none';
+      const btn = document.getElementById('btn-get-times');
+      btn.disabled = true;
+      btn.textContent = 'Fetching...';
       if (window.AndroidBridge && window.AndroidBridge.syncPrayerTimes) {
         window.AndroidBridge.syncPrayerTimes(place);
+      } else {
+        btn.disabled = false;
+        btn.textContent = 'Get Times';
       }
     }
 
@@ -1491,7 +1722,6 @@
       if (window.AndroidBridge && window.AndroidBridge.testAlarm) {
         window.AndroidBridge.testAlarm();
       } else {
-        alert('Test 2-Min Alarm: Wakes locked screen with code protection and high priority audio focus.');
         playTonePreview(selectedTone);
       }
     }
@@ -1504,48 +1734,191 @@
       }
     }
 
+    function showCustomRingtoneRow(name) {
+      if (!name) return;
+      customToneName = name;
+      localStorage.setItem('alex_custom_tone_name', name);
+      const row = document.getElementById('tone-custom');
+      const nameEl = document.getElementById('custom-tone-name');
+      if (row && nameEl) {
+        nameEl.textContent = name;
+        row.style.display = 'flex';
+      }
+      selectTone('custom');
+    }
+
     function handleCustomToneFile(e) {
       const file = e.target.files[0];
       if (!file) return;
-      alert('Custom Ringtone Loaded: "' + file.name + '" saved for offline alarms.');
+      if (customBlobUrl) {
+        try { URL.revokeObjectURL(customBlobUrl); } catch(err){}
+      }
+      customBlobUrl = URL.createObjectURL(file);
+      showCustomRingtoneRow(file.name);
+      e.target.value = '';
     }
 
-    function downloadZip() {
-      alert('Use the top download button in the web version or build the Android APK via GitHub Actions.');
-    }
+    window.onCustomRingtoneSelected = function(name) {
+      showCustomRingtoneRow(name);
+    };
 
-    function copyCode() {
-      const code = document.getElementById('code-content').textContent;
-      navigator.clipboard.writeText(code).then(() => {
-        alert('Code copied to clipboard!');
-      }).catch(() => {});
-    }
+    window.onTimeSynced = function(utcMs, source, rttMs, driftMs, syncedOk) {
+      const btn = document.getElementById('btn-sync-time');
+      const lbl = document.getElementById('sync-time-label');
+      if (btn) btn.disabled = false;
+      if (lbl) lbl.textContent = 'Sync Internet Time';
 
-    window.onNativeScheduleLoaded = function(place, jsonStr) {
+      if (typeof utcMs === 'number' && utcMs > 0) {
+        syncedUtcBase = utcMs;
+        syncedPerfBase = performance.now();
+      }
+
+      const metaEl = document.getElementById('clock-meta');
+      if (metaEl) {
+        let driftLabel = 'Device clock matches internet';
+        const absDrift = Math.abs(driftMs || 0);
+        if (absDrift >= 2000) {
+          const sec = Math.round(absDrift / 1000);
+          const m = Math.floor(sec / 60);
+          const s = sec % 60;
+          const dur = m > 0 ? (m + 'm ' + s + 's') : (s + 's');
+          driftLabel = (driftMs > 0 ? 'Phone clock is ' + dur + ' fast (ignored)' : 'Phone clock is ' + dur + ' slow (ignored)');
+        }
+        if (syncedOk) {
+          metaEl.textContent = source + (rttMs > 0 ? ' · ' + rttMs + 'ms sync' : '') + ' · ' + driftLabel;
+        } else {
+          metaEl.textContent = 'Offline clock · Connect to Wi-Fi and tap Sync Internet Time';
+        }
+      }
+      renderClockAndPrayers();
+    };
+
+    window.onTimeSyncCanceled = function() {
+      const btn = document.getElementById('btn-sync-time');
+      const lbl = document.getElementById('sync-time-label');
+      if (btn) btn.disabled = false;
+      if (lbl) lbl.textContent = 'Sync Internet Time';
+    };
+
+    window.onNativeScheduleLoaded = function(place, tzId, jsonStr, sunriseStr, hijriStr, methodStr) {
+      const btn = document.getElementById('btn-get-times');
+      if (btn) { btn.disabled = false; btn.textContent = 'Get Times'; }
+      const errEl = document.getElementById('place-error');
+      if (errEl) errEl.style.display = 'none';
+
       try {
         const arr = JSON.parse(jsonStr);
         if (arr && arr.length > 0) {
           const today = arr[0];
           PRAYERS_DATA.forEach(p => {
             if (today[p.id]) {
-              const [h, m] = today[p.id].split(':').map(Number);
-              p.h = h;
-              p.m = m;
+              const parts = today[p.id].split(':').map(Number);
+              if (!isNaN(parts[0]) && !isNaN(parts[1])) {
+                p.h = parts[0];
+                p.m = parts[1];
+              }
             }
           });
-          document.getElementById('place-input').value = place;
-          document.getElementById('meta-city').textContent = place;
-          document.getElementById('clock-title').textContent = 'Exact Internet Clock (' + place + ' · Africa/Cairo)';
+          currentPlace = place || currentPlace;
+          currentTimezone = tzId || currentTimezone;
+          localStorage.setItem('alex_place', currentPlace);
+          localStorage.setItem('alex_tz', currentTimezone);
+
+          document.getElementById('place-input').value = currentPlace;
+          document.getElementById('meta-city').textContent = currentPlace;
+          document.getElementById('clock-title').textContent = 'Exact Internet Clock (' + currentPlace + ' · ' + currentTimezone + ')';
+          document.getElementById('schedule-card-title').textContent = currentPlace + ' Prayer Schedule';
+
+          const subParts = [];
+          if (hijriStr) subParts.push(hijriStr);
+          if (sunriseStr) {
+            const srParts = sunriseStr.split(':').map(Number);
+            if (!isNaN(srParts[0]) && !isNaN(srParts[1])) {
+              subParts.push('Sunrise ' + format12Hour(srParts[0], srParts[1]));
+            }
+          }
+          if (subParts.length > 0) {
+            document.getElementById('schedule-card-subtitle').textContent = subParts.join(' · ');
+          }
+          if (methodStr) {
+            document.getElementById('authority-note').textContent = methodStr;
+          }
+          document.getElementById('cache-city-note').textContent = currentPlace + ' (' + currentTimezone + ')';
+
+          // Render 7-day table dynamically
+          const tbody = document.getElementById('cache-table-body');
+          if (tbody) {
+            tbody.innerHTML = '';
+            arr.forEach(day => {
+              const tr = document.createElement('tr');
+              const label = (day.dateKey || '').slice(5);
+              tr.innerHTML =
+                '<td>' + label + '</td>' +
+                '<td>' + (day.Fajr || '') + '</td>' +
+                '<td>' + (day.Dhuhr || '') + '</td>' +
+                '<td>' + (day.Asr || '') + '</td>' +
+                '<td>' + (day.Maghrib || '') + '</td>' +
+                '<td>' + (day.Isha || '') + '</td>';
+              tbody.appendChild(tr);
+            });
+          }
+
           renderClockAndPrayers();
         }
       } catch (e) {}
     };
 
-    window.onSyncComplete = function(ok) {
-      document.getElementById('meta-cache').textContent = ok ? 'Weekly Wi-Fi cache updated' : 'Offline 7-day cache active';
+    window.onPlaceSyncResult = function(ok, errorMsg) {
+      const btn = document.getElementById('btn-get-times');
+      if (btn) { btn.disabled = false; btn.textContent = 'Get Times'; }
+      const errEl = document.getElementById('place-error');
+      if (!ok && errEl) {
+        errEl.textContent = errorMsg || 'Could not load prayer times for that location.';
+        errEl.style.display = 'block';
+      }
+      document.getElementById('meta-cache').textContent = ok ? 'Weekly cache updated' : 'Offline 7-day cache active';
     };
 
-    initTheme();
+    window.onSyncComplete = function(ok) {
+      document.getElementById('meta-cache').textContent = ok ? 'Weekly cache updated' : 'Offline 7-day cache active';
+    };
+
+    // Hydrate saved UI preferences
+    (function hydrateSavedPrefs() {
+      initTheme();
+      const savedCode = localStorage.getItem('alex_stop_code');
+      if (savedCode) document.getElementById('stopcode-input').value = savedCode;
+      setLeadMinutes(leadMinutes);
+      PRAYERS_DATA.forEach(p => {
+        const saved = localStorage.getItem('alex_enabled_' + p.id);
+        if (saved === '0') {
+          prayerEnabled[p.id] = false;
+          const chk = document.getElementById('chk-' + p.id);
+          if (chk) chk.checked = false;
+        }
+      });
+      if (customToneName) {
+        const row = document.getElementById('tone-custom');
+        const nameEl = document.getElementById('custom-tone-name');
+        if (row && nameEl) {
+          nameEl.textContent = customToneName;
+          row.style.display = 'flex';
+        }
+      }
+      selectTone(selectedTone);
+      const savedVol = localStorage.getItem('alex_vol');
+      if (savedVol) {
+        document.getElementById('vol-slider').value = savedVol;
+        document.getElementById('vol-label').textContent = savedVol + '%';
+      }
+      const savedFade = localStorage.getItem('alex_fade');
+      if (savedFade === '0') document.getElementById('chk-fade-in').checked = false;
+      const savedWifi = localStorage.getItem('alex_wifi_only');
+      if (savedWifi === '0') document.getElementById('chk-wifi-sync').checked = false;
+      document.getElementById('clock-title').textContent = 'Exact Internet Clock (' + currentPlace + ' · ' + currentTimezone + ')';
+      document.getElementById('schedule-card-title').textContent = currentPlace + ' Prayer Schedule';
+    })();
+
     renderClockAndPrayers();
     setInterval(renderClockAndPrayers, 1000);
   </script>

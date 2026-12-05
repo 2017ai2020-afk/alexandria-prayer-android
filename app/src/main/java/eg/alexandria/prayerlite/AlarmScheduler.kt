@@ -11,19 +11,36 @@ object AlarmScheduler {
 
     fun scheduleNext(context: Context) {
         val internetNowMs = SntpSync.exactInternetNowMs(context)
-        val target = AlexandriaSchedule.nextAlarmTarget(context, internetNowMs, 15) ?: return
+        AlexandriaSchedule.ensureDefaultSchedule(context, internetNowMs)
+        val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val leadMin = settings.getInt("lead_minutes", 15).coerceIn(5, 60)
+
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val fireIntent = Intent(context, AlarmReceiver::class.java)
+        val existingPending = PendingIntent.getBroadcast(
+            context,
+            REQ_CODE,
+            fireIntent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val target = AlexandriaSchedule.nextAlarmTarget(context, internetNowMs, leadMin)
+        if (target == null) {
+            if (existingPending != null) am.cancel(existingPending)
+            return
+        }
 
         val delayMs = (target.alarmUtcMs - internetNowMs).coerceAtLeast(1000L)
         val triggerWallMs = System.currentTimeMillis() + delayMs
 
-        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
             return
         }
 
-        val fireIntent = Intent(context, AlarmReceiver::class.java).apply {
-            putExtra("prayer_name", target.id)
-        }
+        fireIntent.putExtra("prayer_name", target.id)
+        fireIntent.putExtra("prayer_time_str", target.prayerTimeStr)
+        fireIntent.putExtra("lead_minutes", leadMin)
+
         val firePending = PendingIntent.getBroadcast(
             context,
             REQ_CODE,

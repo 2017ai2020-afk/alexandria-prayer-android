@@ -14,13 +14,19 @@ class AlarmReceiver : BroadcastReceiver() {
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val wakeLock = pm.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK,
-            "AlexPrayerLite:AlarmWake"
+            "PrayerTimes:AlarmWake"
         )
         wakeLock.acquire(130_000L)
 
         val prayerName = intent.getStringExtra("prayer_name") ?: "Prayer"
+        val prayerTimeStr = intent.getStringExtra("prayer_time_str") ?: ""
+        val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val leadMin = intent.getIntExtra("lead_minutes", settings.getInt("lead_minutes", 15))
+
         val alarmIntent = Intent(context, AlarmActivity::class.java).apply {
             putExtra("prayer_name", prayerName)
+            putExtra("prayer_time_str", prayerTimeStr)
+            putExtra("lead_minutes", leadMin)
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -59,8 +65,8 @@ class AlarmReceiver : BroadcastReceiver() {
 
         val notif = builder
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("$prayerName in 15 minutes")
-            .setContentText("Enter stop code to dismiss · auto-stops in 2 min")
+            .setContentTitle("$prayerName in $leadMin minutes")
+            .setContentText("Get ready to pray · Enter stop code to dismiss")
             .setCategory(android.app.Notification.CATEGORY_ALARM)
             .setFullScreenIntent(fullScreenPending, true)
             .setOngoing(true)
