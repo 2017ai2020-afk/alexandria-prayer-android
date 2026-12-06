@@ -58,19 +58,36 @@ class AlarmActivity : Activity() {
 
         val prayerName = intent.getStringExtra("prayer_name") ?: "Prayer"
         val prayerTimeStr = intent.getStringExtra("prayer_time_str") ?: ""
+        val alarmMode = intent.getStringExtra("alarm_mode") ?: "pre"
         val isTest = prayerName.contains("Test", ignoreCase = true)
+        val cleanPrayerId = prayerName.substringBefore(" ").trim()
         val prefs = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         val expectedCode = prefs.getString("stop_code", "1234") ?: "1234"
         val leadMin = intent.getIntExtra("lead_minutes", prefs.getInt("lead_minutes", 15))
+        val rawDur = intent.getIntExtra("duration_minutes", prefs.getInt("duration_minutes", 2))
+        val durationMin = if (rawDur == 4 || rawDur == 6) rawDur else 2
+        val durationSec = durationMin * 60
         val ringtoneStr = prefs.getString("ringtone_uri", null)
         val selectedTone = prefs.getString("selected_tone", "medina") ?: "medina"
         val maxVolPct = prefs.getInt("max_volume", 85).coerceIn(20, 100)
         val gentleFade = prefs.getBoolean("gentle_fade_in", true)
 
-        val uri = if (selectedTone == "custom" && !ringtoneStr.isNullOrEmpty()) {
-            Uri.parse(ringtoneStr)
+        val uri: Uri? = if (alarmMode == "adhan") {
+            val prayerSel = prefs.getString("adhan_sel_" + cleanPrayerId, "default") ?: "default"
+            val prayerCustomStr = prefs.getString("prayer_uri_" + cleanPrayerId, null)
+            val defaultAdhanStr = prefs.getString("default_adhan_uri", null)
+            when {
+                prayerSel == "prayer-custom" && !prayerCustomStr.isNullOrEmpty() -> Uri.parse(prayerCustomStr)
+                prayerSel == "default" && !defaultAdhanStr.isNullOrEmpty() -> Uri.parse(defaultAdhanStr)
+                prayerSel == "default" && selectedTone == "custom" && !ringtoneStr.isNullOrEmpty() -> Uri.parse(ringtoneStr)
+                else -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            }
         } else {
-            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            if (selectedTone == "custom" && !ringtoneStr.isNullOrEmpty()) {
+                Uri.parse(ringtoneStr)
+            } else {
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            }
         }
 
         val placeName = AlexandriaSchedule.savedPlaceName(this)
@@ -92,7 +109,71 @@ class AlarmActivity : Activity() {
             setPadding(dp(20), dp(24), dp(20), dp(24))
         }
 
-        // Splash Logo Badge matching app splash screen
+        if (alarmMode == "adhan") {
+            container.gravity = Gravity.CENTER
+            val badgeSize = dp(116)
+            val logoBadge = LinearLayout(this).apply {
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    setColor(Color.argb(32, 255, 255, 255))
+                    cornerRadius = dp(30).toFloat()
+                    setStroke(dp(1), Color.argb(72, 255, 255, 255))
+                }
+                addView(ImageView(context).apply {
+                    setImageResource(R.drawable.ic_launcher)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                }, LinearLayout.LayoutParams(dp(80), dp(80)))
+            }
+            container.addView(logoBadge, LinearLayout.LayoutParams(badgeSize, badgeSize).apply {
+                bottomMargin = dp(20)
+            })
+
+            container.addView(TextView(this).apply {
+                text = cleanPrayerId
+                textSize = 36f
+                setTypeface(Typeface.DEFAULT_BOLD)
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+            })
+            container.addView(TextView(this).apply {
+                text = if (prayerTimeStr.isNotEmpty()) "$prayerTimeStr · $placeName" else placeName
+                textSize = 15f
+                setTypeface(Typeface.DEFAULT_BOLD)
+                setTextColor(Color.parseColor("#FDE68A"))
+                gravity = Gravity.CENTER
+                setPadding(0, dp(8), 0, dp(28))
+            })
+
+            val dismissBtn = Button(this).apply {
+                text = "Dismiss"
+                isAllCaps = false
+                textSize = 14f
+                setTypeface(Typeface.DEFAULT_BOLD)
+                setTextColor(Color.parseColor("#D1FAE5"))
+                setPadding(dp(24), dp(10), dp(24), dp(10))
+                background = GradientDrawable().apply {
+                    setColor(Color.argb(32, 255, 255, 255))
+                    cornerRadius = dp(20).toFloat()
+                    setStroke(dp(1), Color.argb(72, 255, 255, 255))
+                }
+                setOnClickListener { finishAlarmAndReschedule() }
+            }
+            container.addView(dismissBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+            scrollView.addView(container)
+            setContentView(scrollView)
+
+            val gain = maxVolPct / 100f
+            startAlarmSound(uri, gain, loop = false)
+            // Fallback guard so splash never stays open indefinitely if system sound loops internally
+            timer = object : CountDownTimer(300_000L, 60_000L) {
+                override fun onTick(msLeft: Long) {}
+                override fun onFinish() = finishAlarmAndReschedule()
+            }.start()
+            return
+        }
+
+        // Pre-prayer Splash Logo Badge matching app splash screen
         val badgeSize = dp(82)
         val logoBadge = LinearLayout(this).apply {
             gravity = Gravity.CENTER
@@ -152,7 +233,7 @@ class AlarmActivity : Activity() {
             bottomMargin = dp(16)
         })
 
-        // 2-Minute Clock Card
+        // Alarm Duration Clock Card
         val clockCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -172,7 +253,7 @@ class AlarmActivity : Activity() {
             gravity = Gravity.CENTER
         })
         val countdownLabel = TextView(this).apply {
-            text = "02:00"
+            text = String.format(Locale.US, "%02d:%02d", durationSec / 60, durationSec % 60)
             textSize = 48f
             typeface = Typeface.MONOSPACE
             setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
@@ -183,8 +264,8 @@ class AlarmActivity : Activity() {
         clockCard.addView(countdownLabel)
 
         val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 120
-            progress = 120
+            max = durationSec
+            progress = durationSec
             progressTintList = ColorStateList.valueOf(Color.parseColor("#FDE68A"))
             progressBackgroundTintList = ColorStateList.valueOf(Color.argb(60, 255, 255, 255))
         }
@@ -367,15 +448,15 @@ class AlarmActivity : Activity() {
         setContentView(scrollView)
 
         val targetGain = maxVolPct / 100f
-        startAlarmSound(uri, if (gentleFade) targetGain * 0.15f else targetGain)
+        startAlarmSound(uri, if (gentleFade) targetGain * 0.15f else targetGain, loop = true)
 
-        timer = object : CountDownTimer(120_000L, 1000L) {
+        timer = object : CountDownTimer(durationSec * 1000L, 1000L) {
             override fun onTick(msLeft: Long) {
-                val sec = (msLeft / 1000L).toInt().coerceIn(0, 120)
+                val sec = (msLeft / 1000L).toInt().coerceIn(0, durationSec)
                 countdownLabel.text = String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60)
                 progressBar.progress = sec
                 if (gentleFade) {
-                    val elapsedSec = 120 - sec
+                    val elapsedSec = durationSec - sec
                     val ramp = if (elapsedSec >= 12) 1f else (0.15f + 0.85f * (elapsedSec / 12f))
                     val gain = (targetGain * ramp).coerceIn(0.05f, 1f)
                     runCatching { player?.setVolume(gain, gain) }
@@ -385,7 +466,7 @@ class AlarmActivity : Activity() {
         }.start()
     }
 
-    private fun startAlarmSound(uri: Uri?, initialGain: Float) {
+    private fun startAlarmSound(uri: Uri?, initialGain: Float, loop: Boolean = true) {
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -406,7 +487,10 @@ class AlarmActivity : Activity() {
                 player = MediaPlayer().apply {
                     setAudioAttributes(attrs)
                     setDataSource(this@AlarmActivity, primaryUri)
-                    isLooping = true
+                    isLooping = loop
+                    if (!loop) {
+                        setOnCompletionListener { runOnUiThread { finishAlarmAndReschedule() } }
+                    }
                     prepare()
                     setVolume(initialGain, initialGain)
                     start()
@@ -419,7 +503,10 @@ class AlarmActivity : Activity() {
                 player = MediaPlayer().apply {
                     setAudioAttributes(attrs)
                     setDataSource(this@AlarmActivity, defaultUri)
-                    isLooping = true
+                    isLooping = loop
+                    if (!loop) {
+                        setOnCompletionListener { runOnUiThread { finishAlarmAndReschedule() } }
+                    }
                     prepare()
                     setVolume(initialGain, initialGain)
                     start()

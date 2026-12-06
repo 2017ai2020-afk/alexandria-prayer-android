@@ -14,6 +14,7 @@ object AlarmScheduler {
         AlexandriaSchedule.ensureDefaultSchedule(context, internetNowMs)
         val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         val leadMin = settings.getInt("lead_minutes", 15).coerceIn(5, 60)
+        val durationMin = settings.getInt("duration_minutes", 2).let { if (it == 4 || it == 6) it else 2 }
 
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val fireIntent = Intent(context, AlarmReceiver::class.java)
@@ -40,6 +41,8 @@ object AlarmScheduler {
         fireIntent.putExtra("prayer_name", target.id)
         fireIntent.putExtra("prayer_time_str", target.prayerTimeStr)
         fireIntent.putExtra("lead_minutes", leadMin)
+        fireIntent.putExtra("alarm_mode", target.mode)
+        fireIntent.putExtra("duration_minutes", durationMin)
 
         val firePending = PendingIntent.getBroadcast(
             context,

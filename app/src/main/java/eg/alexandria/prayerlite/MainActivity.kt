@@ -8,6 +8,7 @@ import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.hardware.GeomagneticField
@@ -36,7 +37,9 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.LinearLayout
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.zip.GZIPInputStream
 import kotlin.concurrent.thread
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -48,6 +51,9 @@ import kotlin.math.tan
 class MainActivity : Activity(), SensorEventListener {
     private lateinit var webView: WebView
     private var previewPlayer: MediaPlayer? = null
+    private var pendingRingtoneSlot: String = "pre-prayer"
+    private var cachedQuranMetaJson: String? = null
+    private var cachedQuranPages: JSONArray? = null
 
     private var sensorManager: SensorManager? = null
     private var qiblaCompassWanted = false
@@ -114,7 +120,11 @@ class MainActivity : Activity(), SensorEventListener {
                 val wifiOnly = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
                     .getBoolean("wifi_only", true)
                 if (isOnWifi() || !wifiOnly) {
-                    val info = SntpSync.syncNowWithInfo(this@MainActivity)
+                    val info = if (SntpSync.needsWeeklySync(this@MainActivity)) {
+                        SntpSync.syncNowWithInfo(this@MainActivity)
+                    } else {
+                        SntpSync.currentSyncInfo(this@MainActivity)
+                    }
                     AlexandriaSchedule.syncWeek(this@MainActivity, info.utcMs, null, false)
                     runOnUiThread { pushTimeToWeb(info) }
                 }
@@ -437,9 +447,25 @@ class MainActivity : Activity(), SensorEventListener {
         if (!name.isNullOrEmpty()) {
             val qName = JSONObject.quote(name)
             webView.evaluateJavascript(
-                "if (window.onCustomRingtoneSelected) { window.onCustomRingtoneSelected(" + qName + "); }",
+                "if (window.onCustomRingtoneSelected) { window.onCustomRingtoneSelected(" + qName + ", 'pre-prayer'); }",
                 null
             )
+        }
+        val defAdhanName = prefs.getString("default_adhan_name", null)
+        if (!defAdhanName.isNullOrEmpty()) {
+            webView.evaluateJavascript(
+                "if (window.onCustomRingtoneSelected) { window.onCustomRingtoneSelected(" + JSONObject.quote(defAdhanName) + ", 'default-adhan'); }",
+                null
+            )
+        }
+        for (p in listOf("Fajr", "Dhuhr", "Asr", "Maghrib", "Isha")) {
+            val pName = prefs.getString("prayer_name_" + p, null)
+            if (!pName.isNullOrEmpty()) {
+                webView.evaluateJavascript(
+                    "if (window.onCustomRingtoneSelected) { window.onCustomRingtoneSelected(" + JSONObject.quote(pName) + ", 'prayer-" + p + "'); }",
+                    null
+                )
+            }
         }
         val qTone = JSONObject.quote(tone)
         webView.evaluateJavascript("if (typeof selectTone === 'function') { selectTone(" + qTone + "); }", null)
@@ -629,14 +655,29 @@ class MainActivity : Activity(), SensorEventListener {
                     }
                 }
                 val fileName = resolveDisplayName(uri)
-                getSharedPreferences("alex_settings", Context.MODE_PRIVATE).edit()
-                    .putString("ringtone_uri", uri.toString())
-                    .putString("ringtone_name", fileName)
-                    .putString("selected_tone", "custom")
-                    .apply()
+                val slot = pendingRingtoneSlot
+                val editor = getSharedPreferences("alex_settings", Context.MODE_PRIVATE).edit()
+                when {
+                    slot == "default-adhan" -> {
+                        editor.putString("default_adhan_uri", uri.toString())
+                        editor.putString("default_adhan_name", fileName)
+                    }
+                    slot.startsWith("prayer-") -> {
+                        val pid = slot.removePrefix("prayer-")
+                        editor.putString("prayer_uri_" + pid, uri.toString())
+                        editor.putString("prayer_name_" + pid, fileName)
+                        editor.putString("adhan_sel_" + pid, "prayer-custom")
+                    }
+                    else -> {
+                        editor.putString("ringtone_uri", uri.toString())
+                        editor.putString("ringtone_name", fileName)
+                        editor.putString("selected_tone", "custom")
+                    }
+                }
+                editor.apply()
                 if (::webView.isInitialized) {
                     webView.evaluateJavascript(
-                        "if (window.onCustomRingtoneSelected) { window.onCustomRingtoneSelected(" + JSONObject.quote(fileName) + "); }",
+                        "if (window.onCustomRingtoneSelected) { window.onCustomRingtoneSelected(" + JSONObject.quote(fileName) + ", " + JSONObject.quote(slot) + "); }",
                         null
                     )
                 }
@@ -697,6 +738,31 @@ class MainActivity : Activity(), SensorEventListener {
         }
 
         @JavascriptInterface
+        fun setAlarmDuration(mins: Int) {
+            val clean = if (mins == 4 || mins == 6) mins else 2
+            activity.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+                .edit().putInt("duration_minutes", clean).apply()
+            AlarmScheduler.scheduleNext(activity)
+        }
+
+        @JavascriptInterface
+        fun setPrayerAdhan(id: String, selection: String) {
+            activity.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+                .edit().putString("adhan_sel_" + id, selection).apply()
+        }
+
+        @JavascriptInterface
+        fun setLandscapeOrientation(landscape: Boolean) {
+            activity.runOnUiThread {
+                activity.requestedOrientation = if (landscape) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun setPrayerEnabled(id: String, enabled: Boolean) {
             activity.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
                 .edit().putBoolean("enabled_" + id, enabled).apply()
@@ -733,12 +799,22 @@ class MainActivity : Activity(), SensorEventListener {
         @JavascriptInterface
         fun testAlarm() {
             activity.runOnUiThread {
+                val dur = activity.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+                    .getInt("duration_minutes", 2)
                 val alarmIntent = Intent(activity, AlarmActivity::class.java).apply {
                     putExtra("prayer_name", "Fajr (Test)")
+                    putExtra("alarm_mode", "pre")
+                    putExtra("duration_minutes", dur)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 activity.startActivity(alarmIntent)
             }
+        }
+
+        @JavascriptInterface
+        fun chooseRingtoneForSlot(slot: String) {
+            activity.pendingRingtoneSlot = slot
+            chooseRingtone()
         }
 
         @JavascriptInterface
@@ -773,13 +849,22 @@ class MainActivity : Activity(), SensorEventListener {
 
         @JavascriptInterface
         fun previewCustomRingtone() {
+            previewCustomRingtoneForSlot("pre-prayer")
+        }
+
+        @JavascriptInterface
+        fun previewCustomRingtoneForSlot(slot: String) {
             activity.runOnUiThread {
                 runCatching {
                     activity.previewPlayer?.stop()
                     activity.previewPlayer?.release()
                 }
                 val prefs = activity.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
-                val uriStr = prefs.getString("ringtone_uri", null) ?: return@runOnUiThread
+                val uriStr = when {
+                    slot == "default-adhan" -> prefs.getString("default_adhan_uri", null)
+                    slot.startsWith("prayer-") -> prefs.getString("prayer_uri_" + slot.removePrefix("prayer-"), null)
+                    else -> prefs.getString("ringtone_uri", null)
+                } ?: return@runOnUiThread
                 val vol = (prefs.getInt("max_volume", 85).coerceIn(20, 100) / 100f)
                 runCatching {
                     val attrs = AudioAttributes.Builder()
@@ -806,6 +891,34 @@ class MainActivity : Activity(), SensorEventListener {
                 }
                 activity.previewPlayer = null
             }
+        }
+
+        private fun ensureBuiltInQuranLoaded() {
+            if (activity.cachedQuranMetaJson != null && activity.cachedQuranPages != null) return
+            runCatching {
+                GZIPInputStream(activity.assets.open("quran.gz")).bufferedReader(Charsets.UTF_8).use { reader ->
+                    val root = JSONObject(reader.readText())
+                    val meta = JSONObject()
+                    meta.put("s", root.getJSONArray("s"))
+                    meta.put("j", root.getJSONArray("j"))
+                    activity.cachedQuranMetaJson = meta.toString()
+                    activity.cachedQuranPages = root.getJSONArray("p")
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun getQuranMeta(): String {
+            ensureBuiltInQuranLoaded()
+            return activity.cachedQuranMetaJson ?: "{}"
+        }
+
+        @JavascriptInterface
+        fun getQuranPage(page: Int): String {
+            ensureBuiltInQuranLoaded()
+            val arr = activity.cachedQuranPages ?: return "[1,[]]"
+            val idx = page - 1
+            return if (idx in 0 until arr.length()) arr.getJSONArray(idx).toString() else "[1,[]]"
         }
     }
 }

@@ -27,7 +27,8 @@ data class PrayerTarget(
     val prayerUtcMs: Long,
     val alarmUtcMs: Long,
     val placeName: String,
-    val prayerTimeStr: String
+    val prayerTimeStr: String,
+    val mode: String = "pre"
 )
 
 object AlexandriaSchedule {
@@ -402,6 +403,7 @@ object AlexandriaSchedule {
             timeZone = TimeZone.getTimeZone(tzId)
         }
         val leadMs = leadMinutes * 60_000L
+        var best: PrayerTarget? = null
 
         for (i in 0 until arr.length()) {
             val day = arr.getJSONObject(i)
@@ -410,13 +412,19 @@ object AlexandriaSchedule {
                 if (!settingsPrefs.getBoolean("enabled_" + p, true)) continue
                 val time24 = day.getString(p)
                 val prayerMs = parser.parse(dateKey + " " + time24)?.time ?: continue
-                val alarmMs = prayerMs - leadMs
-                if (alarmMs > internetNowMs + 1000L) {
-                    val pretty = dispFmt.format(Date(prayerMs))
-                    return PrayerTarget(p, prayerMs, alarmMs, placeName, pretty)
+                val pretty = dispFmt.format(Date(prayerMs))
+
+                val preMs = prayerMs - leadMs
+                if (preMs > internetNowMs + 1000L) {
+                    val cand = PrayerTarget(p, prayerMs, preMs, placeName, pretty, "pre")
+                    if (best == null || cand.alarmUtcMs < best.alarmUtcMs) best = cand
+                }
+                if (prayerMs > internetNowMs + 1000L) {
+                    val cand = PrayerTarget(p, prayerMs, prayerMs, placeName, pretty, "adhan")
+                    if (best == null || cand.alarmUtcMs < best.alarmUtcMs) best = cand
                 }
             }
         }
-        return null
+        return best
     }
 }

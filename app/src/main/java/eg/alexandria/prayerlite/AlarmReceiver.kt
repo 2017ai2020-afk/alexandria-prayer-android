@@ -16,17 +16,21 @@ class AlarmReceiver : BroadcastReceiver() {
             PowerManager.PARTIAL_WAKE_LOCK,
             "PrayerTimes:AlarmWake"
         )
-        wakeLock.acquire(130_000L)
+        wakeLock.acquire(380_000L)
 
         val prayerName = intent.getStringExtra("prayer_name") ?: "Prayer"
         val prayerTimeStr = intent.getStringExtra("prayer_time_str") ?: ""
+        val alarmMode = intent.getStringExtra("alarm_mode") ?: "pre"
         val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         val leadMin = intent.getIntExtra("lead_minutes", settings.getInt("lead_minutes", 15))
+        val durationMin = intent.getIntExtra("duration_minutes", settings.getInt("duration_minutes", 2))
 
         val alarmIntent = Intent(context, AlarmActivity::class.java).apply {
             putExtra("prayer_name", prayerName)
             putExtra("prayer_time_str", prayerTimeStr)
             putExtra("lead_minutes", leadMin)
+            putExtra("alarm_mode", alarmMode)
+            putExtra("duration_minutes", durationMin)
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -63,10 +67,13 @@ class AlarmReceiver : BroadcastReceiver() {
             android.app.Notification.Builder(context)
         }
 
+        val notifTitle = if (alarmMode == "adhan") "$prayerName · Time for Prayer" else "$prayerName in $leadMin minutes"
+        val notifText = if (alarmMode == "adhan") "Adhan is playing" else "Get ready to pray · Enter stop code to dismiss"
+
         val notif = builder
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("$prayerName in $leadMin minutes")
-            .setContentText("Get ready to pray · Enter stop code to dismiss")
+            .setContentTitle(notifTitle)
+            .setContentText(notifText)
             .setCategory(android.app.Notification.CATEGORY_ALARM)
             .setFullScreenIntent(fullScreenPending, true)
             .setOngoing(true)

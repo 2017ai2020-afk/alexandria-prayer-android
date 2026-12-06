@@ -63,6 +63,21 @@ object SntpSync {
         return SyncInfo(exactInternetNowMs(context), "Device clock (offline)", 0L, 0L, false)
     }
 
+    fun needsWeeklySync(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val anchorUtc = prefs.getLong(KEY_ANCHOR_UTC, 0L)
+        val anchorElapsed = prefs.getLong(KEY_ANCHOR_ELAPSED, -1L)
+        val savedBoot = prefs.getInt(KEY_BOOT_COUNT, -1)
+        val nowBoot = currentBootCount(context)
+        val ok = prefs.getBoolean(KEY_SYNCED, false) &&
+            anchorUtc > 0L &&
+            anchorElapsed >= 0L &&
+            (savedBoot == -1 || nowBoot == savedBoot)
+        if (!ok) return true
+        val delta = SystemClock.elapsedRealtime() - anchorElapsed
+        return delta < 0L || delta >= 7L * 24L * 3600_000L
+    }
+
     fun currentSyncInfo(context: Context): SyncInfo {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val anchorUtc = prefs.getLong(KEY_ANCHOR_UTC, 0L)
