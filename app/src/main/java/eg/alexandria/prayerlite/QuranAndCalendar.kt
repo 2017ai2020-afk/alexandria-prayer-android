@@ -1024,12 +1024,9 @@ class QuranReaderController(private val activity: Activity) {
             if (startAyah == 1) {
                 val sr = surahMap[sNum]
                 if (sr != null) {
-                    ssb.append("
-﴿ ").append(sr.optString(1, "")).append(" ﴾
-")
+                    ssb.append("\n﴿ ").append(sr.optString(1, "")).append(" ﴾\n")
                     if (sNum != 1 && sNum != 9) {
-                        ssb.append("بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
-")
+                        ssb.append("بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ\n")
                     }
                 }
             }
@@ -1057,8 +1054,7 @@ class QuranReaderController(private val activity: Activity) {
                     ssb.setSpan(ForegroundColorSpan(Color.parseColor(titleCol)), startSpan, endSpan, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             }
-            ssb.append("
-")
+            ssb.append("\n")
         }
         ayahTv?.text = ssb
     }

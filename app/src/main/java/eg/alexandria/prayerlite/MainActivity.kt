@@ -226,7 +226,7 @@ class MainActivity : Activity(), SensorEventListener {
                 rebuildAllUi()
             }
         }
-        topBar.addView(moonBtn, LinearLayout.LayoutParams(dp(this, 42), dp(this, 42)))
+        topBar.addView(moonBtn, LinearLayout.LayoutParams(dp(this@MainActivity, 42), dp(this@MainActivity, 42)))
 
         val brandRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -239,8 +239,8 @@ class MainActivity : Activity(), SensorEventListener {
             setImageResource(R.drawable.ic_launcher)
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
-        brandRow.addView(logo, LinearLayout.LayoutParams(dp(this, 36), dp(this, 36)).apply {
-            rightMargin = dp(this, 10)
+        brandRow.addView(logo, LinearLayout.LayoutParams(dp(this@MainActivity, 36), dp(this@MainActivity, 36)).apply {
+            rightMargin = dp(this@MainActivity, 10)
         })
         val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleCol.addView(makeLabel(this, "Prayer Times", 18f, Color.WHITE, bold = true))
@@ -263,7 +263,7 @@ class MainActivity : Activity(), SensorEventListener {
                 switchSection(if (activeSection == "alarm") "schedule" else "alarm")
             }
         }
-        topBar.addView(gearBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this, 40)))
+        topBar.addView(gearBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 40)))
         rootScaffold.addView(topBar)
 
         // Scrollable Body
@@ -301,7 +301,7 @@ class MainActivity : Activity(), SensorEventListener {
                 background = roundBox(context, if (active) pal.teal else pal.cardAlt, 12, if (active) 0 else pal.border, 1)
                 setOnClickListener { switchSection(id) }
             }
-            bottomNavBar.addView(b, LinearLayout.LayoutParams(0, dp(this, 44), 1f).apply {
+            bottomNavBar.addView(b, LinearLayout.LayoutParams(0, dp(this@MainActivity, 44), 1f).apply {
                 setMargins(dp(this@MainActivity, 4), 0, dp(this@MainActivity, 4), 0)
             })
         }
@@ -429,12 +429,12 @@ class MainActivity : Activity(), SensorEventListener {
                 syncFromPlaceInput(query)
             }
         }
-        searchRow.addView(placeInput, LinearLayout.LayoutParams(0, dp(this, 42), 1f).apply { rightMargin = dp(this, 6) })
-        searchRow.addView(getTimesBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this, 42)))
+        searchRow.addView(placeInput, LinearLayout.LayoutParams(0, dp(this@MainActivity, 42), 1f).apply { rightMargin = dp(this@MainActivity, 6) })
+        searchRow.addView(getTimesBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 42)))
         headerCard.addView(searchRow)
 
         wrap.addView(headerCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(this, 10)
+            bottomMargin = dp(this@MainActivity, 10)
         })
 
         // Exact Internet Clock Card
@@ -465,13 +465,13 @@ class MainActivity : Activity(), SensorEventListener {
         }
         timeRow.addView(cdv)
         timeRow.addView(cpv)
-        timeRow.addView(syncClockBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this, 36)))
+        timeRow.addView(syncClockBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 36)))
         clockCard.addView(timeRow)
 
         val cmv = makeLabel(this, buildSyncMetaLabel(), 12f, pal.subText).also { clockMetaTv = it }
         clockCard.addView(cmv)
         wrap.addView(clockCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(this, 10)
+            bottomMargin = dp(this@MainActivity, 10)
         })
 
         // Next Alarm Hero Card + CountdownRingView
@@ -482,8 +482,8 @@ class MainActivity : Activity(), SensorEventListener {
             background = roundBox(context, pal.card, 18, pal.tealBorder, 1)
         }
         val ringView = CountdownRingView(this).also { countdownRingView = it }
-        heroCard.addView(ringView, LinearLayout.LayoutParams(dp(this, 78), dp(this, 78)).apply {
-            rightMargin = dp(this, 14)
+        heroCard.addView(ringView, LinearLayout.LayoutParams(dp(this@MainActivity, 78), dp(this@MainActivity, 78)).apply {
+            rightMargin = dp(this@MainActivity, 14)
         })
         val heroCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -497,7 +497,7 @@ class MainActivity : Activity(), SensorEventListener {
         heroCol.addView(cAdh)
         heroCard.addView(heroCol)
         wrap.addView(heroCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(this, 12)
+            bottomMargin = dp(this@MainActivity, 12)
         })
 
         // Today / 7-Day Cache Tabs
@@ -521,8 +521,8 @@ class MainActivity : Activity(), SensorEventListener {
             background = roundBox(context, if (scheduleSubView == "week") pal.teal else pal.card, 10, pal.border, 1)
             setOnClickListener { scheduleSubView = "week"; rebuildSectionBody() }
         }
-        modeRow.addView(todayTabBtn, LinearLayout.LayoutParams(0, dp(this, 38), 1f).apply { rightMargin = dp(this, 6) })
-        modeRow.addView(weekTabBtn, LinearLayout.LayoutParams(0, dp(this, 38), 1f))
+        modeRow.addView(todayTabBtn, LinearLayout.LayoutParams(0, dp(this@MainActivity, 38), 1f).apply { rightMargin = dp(this@MainActivity, 6) })
+        modeRow.addView(weekTabBtn, LinearLayout.LayoutParams(0, dp(this@MainActivity, 38), 1f))
         wrap.addView(modeRow)
 
         val weekRows = AlexandriaSchedule.loadWeekRows(this)
@@ -707,7 +707,7 @@ class MainActivity : Activity(), SensorEventListener {
                     AlarmScheduler.scheduleNext(this@MainActivity)
                     rebuildSectionBody()
                 }
-            }, LinearLayout.LayoutParams(0, dp(this, 38), 1f).apply { setMargins(dp(this, 2), 0, dp(this, 2), 0) })
+            }, LinearLayout.LayoutParams(0, dp(this@MainActivity, 38), 1f).apply { setMargins(dp(this@MainActivity, 2), 0, dp(this@MainActivity, 2), 0) })
         }
         c1.addView(leadRow)
 
@@ -727,7 +727,7 @@ class MainActivity : Activity(), SensorEventListener {
                     AlarmScheduler.scheduleNext(this@MainActivity)
                     rebuildSectionBody()
                 }
-            }, LinearLayout.LayoutParams(0, dp(this, 38), 1f).apply { setMargins(dp(this, 3), 0, dp(this, 3), 0) })
+            }, LinearLayout.LayoutParams(0, dp(this@MainActivity, 38), 1f).apply { setMargins(dp(this@MainActivity, 3), 0, dp(this@MainActivity, 3), 0) })
         }
         c1.addView(durRow)
 
@@ -755,11 +755,11 @@ class MainActivity : Activity(), SensorEventListener {
                     .show()
             }
         }
-        codeRow.addView(codeInput, LinearLayout.LayoutParams(0, dp(this, 42), 1f).apply { rightMargin = dp(this, 6) })
-        codeRow.addView(saveCodeBtn, LinearLayout.LayoutParams(dp(this, 80), dp(this, 42)))
+        codeRow.addView(codeInput, LinearLayout.LayoutParams(0, dp(this@MainActivity, 42), 1f).apply { rightMargin = dp(this@MainActivity, 6) })
+        codeRow.addView(saveCodeBtn, LinearLayout.LayoutParams(dp(this@MainActivity, 80), dp(this@MainActivity, 42)))
         c1.addView(codeRow)
         wrap.addView(c1, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(this, 10)
+            bottomMargin = dp(this@MainActivity, 10)
         })
 
         // 2) Pre-Prayer Tones + Play Button Beside Each + Custom File
@@ -807,7 +807,7 @@ class MainActivity : Activity(), SensorEventListener {
                 setTextColor(pal.tealText)
                 background = roundBox(context, pal.card, 8, pal.tealBorder, 1)
                 setOnClickListener { toggleTonePreview("pre-" + tKey, "pre-prayer", tKey, maxVol) }
-            }, LinearLayout.LayoutParams(dp(this, 76), dp(this, 36)))
+            }, LinearLayout.LayoutParams(dp(this@MainActivity, 76), dp(this@MainActivity, 36)))
             c2.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(this@MainActivity, 6)
             })
@@ -823,7 +823,7 @@ class MainActivity : Activity(), SensorEventListener {
                 pendingRingtoneSlot = "pre-prayer"
                 chooseRingtone()
             }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(this, 42)).apply {
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(this@MainActivity, 42)).apply {
             topMargin = dp(this@MainActivity, 4)
             bottomMargin = dp(this@MainActivity, 10)
         })
@@ -886,7 +886,7 @@ class MainActivity : Activity(), SensorEventListener {
                 pendingRingtoneSlot = "default-adhan"
                 chooseRingtone()
             }
-        }, LinearLayout.LayoutParams(dp(this, 60), dp(this, 36)).apply { rightMargin = dp(this, 6) })
+        }, LinearLayout.LayoutParams(dp(this@MainActivity, 60), dp(this@MainActivity, 36)).apply { rightMargin = dp(this@MainActivity, 6) })
         defRow.addView(Button(this).apply {
             text = if (playingPreviewKey == "default-adhan") "■" else "▶"
             isAllCaps = false
@@ -894,7 +894,7 @@ class MainActivity : Activity(), SensorEventListener {
             setTextColor(pal.tealText)
             background = roundBox(context, pal.card, 8, pal.border, 1)
             setOnClickListener { toggleTonePreview("default-adhan", "default-adhan", selectedTone, maxVol) }
-        }, LinearLayout.LayoutParams(dp(this, 44), dp(this, 36)))
+        }, LinearLayout.LayoutParams(dp(this@MainActivity, 44), dp(this@MainActivity, 36)))
         c3.addView(defRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(this@MainActivity, 8)
         })
@@ -923,7 +923,7 @@ class MainActivity : Activity(), SensorEventListener {
                     pendingRingtoneSlot = pSlotKey
                     chooseRingtone()
                 }
-            }, LinearLayout.LayoutParams(dp(this, 68), dp(this, 34)).apply { rightMargin = dp(this, 6) })
+            }, LinearLayout.LayoutParams(dp(this@MainActivity, 68), dp(this@MainActivity, 34)).apply { rightMargin = dp(this@MainActivity, 6) })
             pRow.addView(Button(this).apply {
                 text = if (playingPreviewKey == pSlotKey) "■" else "▶"
                 isAllCaps = false
@@ -931,13 +931,13 @@ class MainActivity : Activity(), SensorEventListener {
                 setTextColor(pal.tealText)
                 background = roundBox(context, pal.card, 8, pal.border, 1)
                 setOnClickListener { toggleTonePreview(pSlotKey, pSlotKey, selectedTone, maxVol) }
-            }, LinearLayout.LayoutParams(dp(this, 42), dp(this, 34)))
+            }, LinearLayout.LayoutParams(dp(this@MainActivity, 42), dp(this@MainActivity, 34)))
             c3.addView(pRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(this@MainActivity, 5)
             })
         }
         wrap.addView(c3, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(this, 10)
+            bottomMargin = dp(this@MainActivity, 10)
         })
 
         // 4) Network Policy & Test Full Alarm
@@ -967,7 +967,7 @@ class MainActivity : Activity(), SensorEventListener {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 })
             }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(this, 46)))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(this@MainActivity, 46)))
         wrap.addView(c4)
 
         contentContainer.addView(wrap)
@@ -1013,7 +1013,7 @@ class MainActivity : Activity(), SensorEventListener {
         val qCompass = QiblaCompassView(this).apply {
             updateCompass(lockedDeg, smoothedHeading, darkMode)
         }.also { qiblaCompassView = it }
-        card.addView(qCompass, LinearLayout.LayoutParams(dp(this, 260), dp(this, 260)))
+        card.addView(qCompass, LinearLayout.LayoutParams(dp(this@MainActivity, 260), dp(this@MainActivity, 260)))
 
         val qHead = makeLabel(this, "True Heading: 0°", 14f, pal.subText, bold = true, mono = true).apply {
             setPadding(0, dp(context, 8), 0, dp(context, 4))
@@ -1047,7 +1047,7 @@ class MainActivity : Activity(), SensorEventListener {
                 qiblaErrorTv?.visibility = View.GONE
                 requestQiblaGpsOnce(AlexandriaSchedule.savedPlaceName(this@MainActivity))
             }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(this, 46)))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(this@MainActivity, 46)))
 
         wrap.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         contentContainer.addView(wrap)
