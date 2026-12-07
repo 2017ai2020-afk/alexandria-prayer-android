@@ -40,6 +40,7 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"
+            android:showOnLockScreen="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
 

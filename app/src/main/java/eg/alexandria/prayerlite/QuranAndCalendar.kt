@@ -28,6 +28,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -651,7 +653,20 @@ class QuranReaderController(private val activity: Activity) {
     private fun ensureLoaded() {
         if (pagesArray != null) return
         runCatching {
-            GZIPInputStream(activity.assets.open("quran.gz")).bufferedReader(Charsets.UTF_8).use { reader ->
+            val rawStream: InputStream = listOf("quran.dat", "quran", "quran.gz")
+                .firstNotNullOfOrNull { name -> runCatching { activity.assets.open(name) }.getOrNull() }
+                ?: return
+            val buffered = BufferedInputStream(rawStream, 8192)
+            buffered.mark(4)
+            val b0 = buffered.read()
+            val b1 = buffered.read()
+            buffered.reset()
+            val textStream: InputStream = if (b0 == 0x1F && b1 == 0x8B) {
+                GZIPInputStream(buffered)
+            } else {
+                buffered
+            }
+            textStream.bufferedReader(Charsets.UTF_8).use { reader ->
                 val obj = JSONObject(reader.readText())
                 surahArray = obj.getJSONArray("s")
                 juzArray = obj.getJSONArray("j")
