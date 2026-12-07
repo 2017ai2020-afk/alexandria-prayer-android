@@ -88,6 +88,54 @@ object AlexandriaSchedule {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_PLACE_TZ, "Africa/Cairo") ?: "Africa/Cairo"
 
+    fun savedMethodName(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_METHOD, "Egyptian General Authority of Survey")
+            ?: "Egyptian General Authority of Survey"
+
+    fun savedSunrise(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_SUNRISE, "06:30") ?: "06:30"
+
+    fun savedHijri(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_HIJRI, "") ?: ""
+
+    fun loadWeekRows(context: Context): List<JSONObject> {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_WEEK_JSON, null) ?: return emptyList()
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        val out = ArrayList<JSONObject>(arr.length())
+        for (i in 0 until arr.length()) {
+            arr.optJSONObject(i)?.let { out.add(it) }
+        }
+        return out
+    }
+
+    fun todayDateKey(context: Context, utcMs: Long): String {
+        val tz = TimeZone.getTimeZone(savedTimezone(context))
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }.format(Date(utcMs))
+    }
+
+    fun isFridayInSavedZone(context: Context, utcMs: Long): Boolean {
+        val tz = TimeZone.getTimeZone(savedTimezone(context))
+        val cal = Calendar.getInstance(tz).apply { timeInMillis = utcMs }
+        return cal.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
+    }
+
+    fun isSunriseBackupArmedToday(context: Context, utcMs: Long): Boolean {
+        val armed = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+            .getString("sunrise_backup_armed_date", "") ?: ""
+        return armed.isNotEmpty() && armed == todayDateKey(context, utcMs)
+    }
+
+    fun setSunriseBackupArmedToday(context: Context, utcMs: Long, armed: Boolean) {
+        val dk = if (armed) todayDateKey(context, utcMs) else ""
+        context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE).edit()
+            .putString("sunrise_backup_armed_date", dk)
+            .apply()
+    }
+
     fun ensureDefaultSchedule(context: Context, internetNowMs: Long) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (!prefs.getString(KEY_WEEK_JSON, null).isNullOrEmpty()) return
@@ -174,9 +222,11 @@ object AlexandriaSchedule {
                 for (p in listOf("Fajr", "Dhuhr", "Asr", "Maghrib", "Isha")) {
                     dayObj.put(p, timings.getString(p).substringBefore(" ").trim())
                 }
+                val sr = timings.optString("Sunrise", "").substringBefore(" ").trim()
+                if (sr.isNotEmpty()) dayObj.put("Sunrise", sr)
                 dayByKey[dateKey] = dayObj
                 if (dateKey == todayKey) {
-                    todaySunrise = timings.optString("Sunrise", "").substringBefore(" ").trim()
+                    todaySunrise = sr
                     val hObj = dateObj.optJSONObject("hijri")
                     if (hObj != null) {
                         val hd = hObj.optString("day", "")
@@ -379,14 +429,16 @@ object AlexandriaSchedule {
             return String.format(Locale.US, "%02d:%02d", mins / 60, mins % 60)
         }
 
+        val srStr = fmtH(sunriseH)
         val obj = JSONObject()
             .put("dateKey", dateKey)
             .put("Fajr", fmtH(fajrH))
+            .put("Sunrise", srStr)
             .put("Dhuhr", fmtH(dhuhrH))
             .put("Asr", fmtH(asrH))
             .put("Maghrib", fmtH(maghribH))
             .put("Isha", fmtH(ishaH))
-        return Pair(obj, fmtH(sunriseH))
+        return Pair(obj, srStr)
     }
 
     fun nextAlarmTarget(context: Context, internetNowMs: Long, leadMinutes: Int = 15): PrayerTarget? {
@@ -421,6 +473,14 @@ object AlexandriaSchedule {
                 }
                 if (prayerMs > internetNowMs + 1000L) {
                     val cand = PrayerTarget(p, prayerMs, prayerMs, placeName, pretty, "adhan")
+                    if (best == null || cand.alarmUtcMs < best.alarmUtcMs) best = cand
+                }
+            }
+            if (isSunriseBackupArmedToday(context, internetNowMs) && dateKey == todayDateKey(context, internetNowMs)) {
+                val sr24 = day.optString("Sunrise", savedSunrise(context))
+                val srMs = parser.parse(dateKey + " " + sr24)?.time
+                if (srMs != null && srMs > internetNowMs + 1000L) {
+                    val cand = PrayerTarget("Sunrise", srMs, srMs, placeName, dispFmt.format(Date(srMs)), "sunrise-backup")
                     if (best == null || cand.alarmUtcMs < best.alarmUtcMs) best = cand
                 }
             }

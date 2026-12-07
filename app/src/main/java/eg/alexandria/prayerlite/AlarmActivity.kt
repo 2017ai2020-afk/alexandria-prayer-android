@@ -36,6 +36,8 @@ class AlarmActivity : Activity() {
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
     private var enteredCode = ""
+    private var currentAlarmMode = "pre"
+    private var currentPrayerId = "Prayer"
 
     private fun dp(v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
@@ -56,11 +58,15 @@ class AlarmActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.parseColor("#0D5F56")
 
-        val prayerName = intent.getStringExtra("prayer_name") ?: "Prayer"
+        val rawName = intent.getStringExtra("prayer_name") ?: "Prayer"
         val prayerTimeStr = intent.getStringExtra("prayer_time_str") ?: ""
         val alarmMode = intent.getStringExtra("alarm_mode") ?: "pre"
-        val isTest = prayerName.contains("Test", ignoreCase = true)
-        val cleanPrayerId = prayerName.substringBefore(" ").trim()
+        currentAlarmMode = alarmMode
+        val isTest = rawName.contains("Test", ignoreCase = true)
+        val cleanPrayerId = rawName.substringBefore(" ").trim()
+        currentPrayerId = cleanPrayerId
+        val isFri = AlexandriaSchedule.isFridayInSavedZone(this, SntpSync.exactInternetNowMs(this))
+        val prayerName = if (cleanPrayerId == "Dhuhr" && isFri) "Al-Jumu'ah" else rawName
         val prefs = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         val expectedCode = prefs.getString("stop_code", "1234") ?: "1234"
         val leadMin = intent.getIntExtra("lead_minutes", prefs.getInt("lead_minutes", 15))
@@ -129,7 +135,7 @@ class AlarmActivity : Activity() {
             })
 
             container.addView(TextView(this).apply {
-                text = cleanPrayerId
+                text = prayerName
                 textSize = 36f
                 setTypeface(Typeface.DEFAULT_BOLD)
                 setTextColor(Color.WHITE)
@@ -200,7 +206,7 @@ class AlarmActivity : Activity() {
             gravity = Gravity.CENTER
         })
         container.addView(TextView(this).apply {
-            text = "GET READY TO PRAY"
+            text = if (alarmMode == "sunrise-backup") "WAKE UP BEFORE SUNRISE" else "GET READY TO PRAY"
             textSize = 12f
             setTypeface(Typeface.DEFAULT_BOLD)
             letterSpacing = 0.16f
@@ -210,12 +216,11 @@ class AlarmActivity : Activity() {
         })
 
         // Prayer Reminder Pill / Time Info
-        val detailText = if (isTest) {
-            "TEST ALARM ACTIVE · $placeName"
-        } else if (prayerTimeStr.isNotEmpty()) {
-            "$leadMin min before $prayerName ($prayerTimeStr) · $placeName"
-        } else {
-            "$leadMin min before $prayerName · $placeName"
+        val detailText = when {
+            isTest -> "TEST ALARM ACTIVE · $placeName"
+            alarmMode == "sunrise-backup" -> "Fajr pre-alarm missed · Sunrise $prayerTimeStr · $placeName"
+            prayerTimeStr.isNotEmpty() -> "$leadMin min before $prayerName ($prayerTimeStr) · $placeName"
+            else -> "$leadMin min before $prayerName · $placeName"
         }
         container.addView(TextView(this).apply {
             text = detailText
@@ -462,7 +467,7 @@ class AlarmActivity : Activity() {
                     runCatching { player?.setVolume(gain, gain) }
                 }
             }
-            override fun onFinish() = finishAlarmAndReschedule()
+            override fun onFinish() = finishAlarmAndReschedule(stoppedByUser = false)
         }.start()
     }
 
@@ -489,7 +494,7 @@ class AlarmActivity : Activity() {
                     setDataSource(this@AlarmActivity, primaryUri)
                     isLooping = loop
                     if (!loop) {
-                        setOnCompletionListener { runOnUiThread { finishAlarmAndReschedule() } }
+                        setOnCompletionListener { runOnUiThread { finishAlarmAndReschedule(stoppedByUser = true) } }
                     }
                     prepare()
                     setVolume(initialGain, initialGain)
@@ -505,7 +510,7 @@ class AlarmActivity : Activity() {
                     setDataSource(this@AlarmActivity, defaultUri)
                     isLooping = loop
                     if (!loop) {
-                        setOnCompletionListener { runOnUiThread { finishAlarmAndReschedule() } }
+                        setOnCompletionListener { runOnUiThread { finishAlarmAndReschedule(stoppedByUser = true) } }
                     }
                     prepare()
                     setVolume(initialGain, initialGain)
@@ -515,7 +520,7 @@ class AlarmActivity : Activity() {
         }
     }
 
-    private fun finishAlarmAndReschedule() {
+    private fun finishAlarmAndReschedule(stoppedByUser: Boolean = true) {
         timer?.cancel()
         runCatching {
             player?.stop()
@@ -524,6 +529,12 @@ class AlarmActivity : Activity() {
         player = null
         focusRequest?.let { audioManager?.abandonAudioFocusRequest(it) }
         (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(700)
+        val nowMs = SntpSync.exactInternetNowMs(this)
+        if (currentAlarmMode == "pre" && currentPrayerId.equals("Fajr", ignoreCase = true)) {
+            AlexandriaSchedule.setSunriseBackupArmedToday(this, nowMs, !stoppedByUser)
+        } else if (currentAlarmMode == "sunrise-backup") {
+            AlexandriaSchedule.setSunriseBackupArmedToday(this, nowMs, false)
+        }
         AlarmScheduler.scheduleNext(this)
         finish()
     }

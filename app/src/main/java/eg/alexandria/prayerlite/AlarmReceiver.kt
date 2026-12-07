@@ -67,8 +67,21 @@ class AlarmReceiver : BroadcastReceiver() {
             android.app.Notification.Builder(context)
         }
 
-        val notifTitle = if (alarmMode == "adhan") "$prayerName · Time for Prayer" else "$prayerName in $leadMin minutes"
-        val notifText = if (alarmMode == "adhan") "Adhan is playing" else "Get ready to pray · Enter stop code to dismiss"
+        val displayPrayer = if (prayerName == "Dhuhr" && AlexandriaSchedule.isFridayInSavedZone(context, System.currentTimeMillis())) {
+            "Al-Jumu'ah"
+        } else {
+            prayerName
+        }
+        val notifTitle = when (alarmMode) {
+            "sunrise-backup" -> "Wake Up Before Sunrise"
+            "adhan" -> "$displayPrayer · Time for Prayer"
+            else -> "$displayPrayer in $leadMin minutes"
+        }
+        val notifText = when (alarmMode) {
+            "sunrise-backup" -> "Fajr pre-alarm was missed · Enter stop code before sunrise"
+            "adhan" -> "Adhan is playing"
+            else -> "Get ready to pray · Enter stop code to dismiss"
+        }
 
         val notif = builder
             .setSmallIcon(R.drawable.ic_launcher)
