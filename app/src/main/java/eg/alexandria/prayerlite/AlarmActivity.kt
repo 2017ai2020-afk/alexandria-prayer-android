@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
@@ -20,6 +21,7 @@ import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
@@ -75,6 +77,7 @@ class AlarmActivity : Activity() {
         val durationSec = durationMin * 60
         val ringtoneStr = prefs.getString("ringtone_uri", null)
         val selectedTone = prefs.getString("selected_tone", "medina") ?: "medina"
+        val defAdhanTone = prefs.getString("default_adhan_tone", "medina") ?: "medina"
         val maxVolPct = prefs.getInt("max_volume", 85).coerceIn(20, 100)
         val gentleFade = prefs.getBoolean("gentle_fade_in", true)
 
@@ -84,8 +87,7 @@ class AlarmActivity : Activity() {
             val defaultAdhanStr = prefs.getString("default_adhan_uri", null)
             when {
                 prayerSel == "prayer-custom" && !prayerCustomStr.isNullOrEmpty() -> Uri.parse(prayerCustomStr)
-                prayerSel == "default" && !defaultAdhanStr.isNullOrEmpty() -> Uri.parse(defaultAdhanStr)
-                prayerSel == "default" && selectedTone == "custom" && !ringtoneStr.isNullOrEmpty() -> Uri.parse(ringtoneStr)
+                prayerSel == "default" && defAdhanTone == "custom" && !defaultAdhanStr.isNullOrEmpty() -> Uri.parse(defaultAdhanStr)
                 else -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             }
         } else {
@@ -128,6 +130,12 @@ class AlarmActivity : Activity() {
                 addView(ImageView(context).apply {
                     setImageResource(R.drawable.ic_launcher)
                     scaleType = ImageView.ScaleType.FIT_CENTER
+                    clipToOutline = true
+                    outlineProvider = object : ViewOutlineProvider() {
+                        override fun getOutline(view: View, outline: Outline) {
+                            outline.setRoundRect(0, 0, view.width, view.height, dp(18).toFloat())
+                        }
+                    }
                 }, LinearLayout.LayoutParams(dp(80), dp(80)))
             }
             container.addView(logoBadge, LinearLayout.LayoutParams(badgeSize, badgeSize).apply {
@@ -191,6 +199,12 @@ class AlarmActivity : Activity() {
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_launcher)
                 scaleType = ImageView.ScaleType.FIT_CENTER
+                clipToOutline = true
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, dp(14).toFloat())
+                    }
+                }
             }, LinearLayout.LayoutParams(dp(56), dp(56)))
         }
         container.addView(logoBadge, LinearLayout.LayoutParams(badgeSize, badgeSize).apply {
@@ -262,6 +276,7 @@ class AlarmActivity : Activity() {
             textSize = 48f
             typeface = Typeface.MONOSPACE
             setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+            fontFeatureSettings = "tnum"
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(0, dp(2), 0, dp(10))
@@ -311,6 +326,7 @@ class AlarmActivity : Activity() {
                     text = ""
                     textSize = 22f
                     setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                    fontFeatureSettings = "tnum"
                     setTextColor(Color.parseColor("#FDE68A"))
                     gravity = Gravity.CENTER
                     background = GradientDrawable().apply {

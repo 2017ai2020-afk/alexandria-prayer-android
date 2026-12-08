@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.icu.util.Calendar as IcuCalendar
@@ -12,11 +13,13 @@ import android.icu.util.TimeZone as IcuTimeZone
 import android.text.Editable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.text.method.LinkMovementMethod
 import android.text.style.BackgroundColorSpan
 import android.text.style.ClickableSpan
 import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -39,6 +42,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.zip.GZIPInputStream
 import kotlin.concurrent.thread
+import kotlin.math.roundToInt
 
 data class HolidayItem(
     val dateKey: String,
@@ -288,13 +292,18 @@ class HolidayCalendarController(
         "January", "February", "March", "April", "May", "June",
         "July", "August", "September", "October", "November", "December"
     )
-    private val dayNames = arrayOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+    private val monthShort = arrayOf(
+        "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+        "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"
+    )
+    private val dayNames = arrayOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
 
     private var viewYear = 2026
     private var viewMonth = 11 // 0-based
     private var selectedDateKey = ""
+    private var categoryFilter = "all" // all | vacations | festivals
+    private var listScope = "month" // month | year
     private val apiHolidaysCache = HashMap<String, List<HolidayItem>>()
-    private var rootLayout: LinearLayout? = null
 
     fun createView(palette: AppPalette, nowMs: Long, place: String, tzId: String): View {
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
@@ -312,9 +321,8 @@ class HolidayCalendarController(
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 16))
+            setPadding(dp(context, 14), dp(context, 14), dp(context, 14), dp(context, 22))
         }
-        rootLayout = root
         renderContent(root, palette, place, tzId, todayKey)
         return root
     }
@@ -333,95 +341,86 @@ class HolidayCalendarController(
         val baseList = NativeHolidays.holidaysForYear(cc, viewYear)
         val extraApi = apiHolidaysCache[cacheKey].orEmpty()
         val mergedMap = LinkedHashMap<String, MutableList<HolidayItem>>()
+        val allMerged = ArrayList<HolidayItem>()
         for (item in (baseList + extraApi)) {
             val bucket = mergedMap.getOrPut(item.dateKey) { ArrayList() }
             if (bucket.none { it.name.equals(item.name, ignoreCase = true) }) {
                 bucket.add(item)
+                allMerged.add(item)
             }
         }
 
-        val card = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 16), dp(context, 16), dp(context, 16), dp(context, 16))
-            background = roundBox(context, palette.card, 20, palette.border, 1)
+        val filteredList = allMerged.filter {
+            when (categoryFilter) {
+                "vacations" -> it.isVacation
+                "festivals" -> !it.isVacation
+                else -> true
+            }
+        }
+        val filteredMap = LinkedHashMap<String, MutableList<HolidayItem>>()
+        for (item in filteredList) {
+            filteredMap.getOrPut(item.dateKey) { ArrayList() }.add(item)
         }
 
-        // Top close + title
+        // Card 1: Main Calendar Card (rounded-3xl 24dp matching HolidayCalendarPanel.tsx)
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(context, 16), dp(context, 18), dp(context, 16), dp(context, 18))
+            background = roundBox(context, palette.card, 24, palette.border, 1)
+        }
+
+        // Top Bar: Back + Title + Today
         val topBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val backBtn = Button(context).apply {
-            text = "← Schedule"
-            isAllCaps = false
-            textSize = 13f
-            setTextColor(palette.tealText)
-            setPadding(dp(context, 12), dp(context, 6), dp(context, 12), dp(context, 6))
-            background = roundBox(context, palette.tealSoft, 10, palette.tealBorder, 1)
-            setOnClickListener { onClose() }
-        }
-        topBar.addView(backBtn)
-        topBar.addView(makeLabel(context, "  Official Vacations & Festivals", 16f, palette.text, bold = true).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        card.addView(topBar)
-
-        card.addView(makeLabel(
-            context,
-            "Country: " + NativeHolidays.countryLabel(cc) + " (" + cc + ") · " + place,
-            12.5f,
-            palette.tealText,
-            bold = true
-        ).apply {
-            setPadding(0, dp(context, 8), 0, dp(context, 12))
-        })
-
-        // Month controls
-        val navRow = LinearLayout(context).apply {
+        val backChip = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10))
-            background = roundBox(context, palette.cardAlt, 14, palette.border, 1)
+            setPadding(dp(context, 10), dp(context, 8), dp(context, 12), dp(context, 8))
+            background = roundBox(context, palette.card, 12, palette.border, 1)
+            setOnClickListener { onClose() }
+            addView(VectorIconView(context, "arrow_left", palette.subText, 2f), LinearLayout.LayoutParams(dp(context, 16), dp(context, 16)).apply {
+                rightMargin = dp(context, 5)
+            })
+            addView(makeLabel(context, "Schedule", 13f, palette.text, bold = true))
         }
-        val prevBtn = Button(context).apply {
-            text = "◀"
-            textSize = 14f
-            setTextColor(palette.text)
-            background = roundBox(context, palette.card, 10, palette.border, 1)
-            setOnClickListener {
-                viewMonth -= 1
-                if (viewMonth < 0) { viewMonth = 11; viewYear -= 1 }
-                renderContent(root, palette, place, tzId, todayKey)
-            }
-        }
+        topBar.addView(backChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(context, 40)))
+
         val titleCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+            setPadding(dp(context, 10), 0, dp(context, 8), 0)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val mLabel = monthNames[viewMonth] + " " + viewYear
-        val sHijri = NativeHolidays.hijriPartsForYmd(viewYear, viewMonth + 1, 1)
-        val calTemp = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
-            clear(); set(viewYear, viewMonth, 1)
-        }
-        val daysInMonth = calTemp.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val firstDow = calTemp.get(Calendar.DAY_OF_WEEK) - 1 // 0=Sun
-        val eHijri = NativeHolidays.hijriPartsForYmd(viewYear, viewMonth + 1, daysInMonth)
-        val hijriRange = if (sHijri.monthName == eHijri.monthName) {
-            sHijri.monthName + " " + sHijri.year + " AH"
-        } else {
-            sHijri.monthName + " – " + eHijri.monthName + " " + eHijri.year + " AH"
-        }
-        titleCol.addView(makeLabel(context, mLabel, 17f, palette.text, bold = true).apply { gravity = Gravity.CENTER })
-        titleCol.addView(makeLabel(context, hijriRange, 11.5f, palette.tealText, bold = true).apply { gravity = Gravity.CENTER })
+        val titleRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        titleRow.addView(VectorIconView(context, "calendar", palette.tealText, 2f), LinearLayout.LayoutParams(dp(context, 17), dp(context, 17)).apply {
+            rightMargin = dp(context, 6)
+        })
+        titleRow.addView(makeLabel(context, "Holidays & Festivals", 16f, palette.text, bold = true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        titleCol.addView(titleRow)
+        titleCol.addView(makeLabel(
+            context,
+            NativeHolidays.countryLabel(cc) + " (" + cc + ") · " + place,
+            12f,
+            palette.subText
+        ).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(context, 2), 0, 0)
+        })
+        topBar.addView(titleCol)
 
         val todayBtn = Button(context).apply {
             text = "Today"
             isAllCaps = false
-            textSize = 12f
-            setTextColor(palette.tealText)
-            setPadding(dp(context, 10), dp(context, 4), dp(context, 10), dp(context, 4))
-            background = roundBox(context, palette.tealSoft, 10, palette.tealBorder, 1)
+            textSize = 13f
+            setTypeface(Typeface.create("sans-serif", Typeface.BOLD))
+            setTextColor(Color.WHITE)
+            setPadding(dp(context, 14), 0, dp(context, 14), 0)
+            background = roundBox(context, palette.teal, 12)
             setOnClickListener {
                 val p = todayKey.split("-")
                 if (p.size == 3) {
@@ -432,183 +431,451 @@ class HolidayCalendarController(
                 }
             }
         }
-        val nextBtn = Button(context).apply {
-            text = "▶"
-            textSize = 14f
-            setTextColor(palette.text)
-            background = roundBox(context, palette.card, 10, palette.border, 1)
+        topBar.addView(todayBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(context, 40)))
+        card.addView(topBar)
+        card.addView(dividerLine(context, palette.borderLight, 14, 14))
+
+        // Month Navigation Row (< Month Year / Hijri >)
+        val navRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val prevBox = LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            background = roundBox(context, palette.cardAlt, 12, palette.border, 1)
+            setOnClickListener {
+                viewMonth -= 1
+                if (viewMonth < 0) { viewMonth = 11; viewYear -= 1 }
+                renderContent(root, palette, place, tzId, todayKey)
+            }
+            addView(VectorIconView(context, "chevron_left", palette.text, 2.2f), LinearLayout.LayoutParams(dp(context, 18), dp(context, 18)))
+        }
+        val mCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val sHijri = NativeHolidays.hijriPartsForYmd(viewYear, viewMonth + 1, 1)
+        val calTemp = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear(); set(viewYear, viewMonth, 1)
+        }
+        val daysInMonth = calTemp.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val firstDow = calTemp.get(Calendar.DAY_OF_WEEK) - 1
+        val eHijri = NativeHolidays.hijriPartsForYmd(viewYear, viewMonth + 1, daysInMonth)
+        val hijriRange = if (sHijri.monthName == eHijri.monthName) {
+            sHijri.monthName + " " + sHijri.year + " AH"
+        } else {
+            sHijri.monthName + " – " + eHijri.monthName + " " + eHijri.year + " AH"
+        }
+        mCol.addView(makeLabel(context, monthNames[viewMonth] + " " + viewYear, 18f, palette.text, bold = true).apply { gravity = Gravity.CENTER })
+        mCol.addView(makeLabel(context, hijriRange, 12f, palette.tealText, medium = true).apply { gravity = Gravity.CENTER })
+
+        val nextBox = LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            background = roundBox(context, palette.cardAlt, 12, palette.border, 1)
             setOnClickListener {
                 viewMonth += 1
                 if (viewMonth > 11) { viewMonth = 0; viewYear += 1 }
                 renderContent(root, palette, place, tzId, todayKey)
             }
+            addView(VectorIconView(context, "chevron_right", palette.text, 2.2f), LinearLayout.LayoutParams(dp(context, 18), dp(context, 18)))
         }
-        navRow.addView(prevBtn, LinearLayout.LayoutParams(dp(context, 40), dp(context, 38)))
-        navRow.addView(titleCol)
-        navRow.addView(todayBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(context, 36)).apply {
-            rightMargin = dp(context, 6)
-        })
-        navRow.addView(nextBtn, LinearLayout.LayoutParams(dp(context, 40), dp(context, 38)))
+        navRow.addView(prevBox, LinearLayout.LayoutParams(dp(context, 42), dp(context, 42)))
+        navRow.addView(mCol)
+        navRow.addView(nextBox, LinearLayout.LayoutParams(dp(context, 42), dp(context, 42)))
         card.addView(navRow)
 
-        // Legend
-        card.addView(makeLabel(
-            context,
-            "● Official Vacation   ● Festival / Islamic Event   ● Both",
-            11.5f,
-            palette.mutedText,
-            bold = true
-        ).apply {
-            setPadding(0, dp(context, 10), 0, dp(context, 8))
+        // Segmented Filter Strip (All Events | Official Vacations | Festivals)
+        val segTrack = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(context, 4), dp(context, 4), dp(context, 4), dp(context, 4))
+            background = roundBox(context, palette.cardAlt, 12, palette.border, 1)
+        }
+        val filterOpts = listOf(
+            "all" to "All Events",
+            "vacations" to "Official Vacations",
+            "festivals" to "Festivals"
+        )
+        for ((fKey, fLabel) in filterOpts) {
+            val active = (categoryFilter == fKey)
+            val tabBtn = TextView(context).apply {
+                text = fLabel
+                textSize = 12f
+                gravity = Gravity.CENTER
+                typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                setTextColor(if (active) palette.tealHeading else palette.mutedText)
+                setPadding(dp(context, 6), dp(context, 8), dp(context, 6), dp(context, 8))
+                background = if (active) roundBox(context, palette.card, 9) else null
+                setOnClickListener {
+                    categoryFilter = fKey
+                    renderContent(root, palette, place, tzId, todayKey)
+                }
+            }
+            segTrack.addView(tabBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        card.addView(segTrack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(context, 12)
         })
 
-        // Weekday headers
-        val hdrRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        // Legend Row
+        val legendRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(context, 12), 0, dp(context, 10))
+        }
+        fun addLegendDot(dotFill: Int, dotStroke: Int, label: String) {
+            legendRow.addView(View(context).apply {
+                background = roundBox(context, dotFill, 3, dotStroke, if (dotStroke != 0) 2 else 0)
+            }, LinearLayout.LayoutParams(dp(context, 10), dp(context, 10)).apply { rightMargin = dp(context, 5) })
+            legendRow.addView(makeLabel(context, label, 11.5f, palette.mutedText, medium = true).apply {
+                setPadding(0, 0, dp(context, 12), 0)
+            })
+        }
+        addLegendDot(Color.parseColor("#059669"), 0, "Official Vacation")
+        addLegendDot(Color.parseColor("#F59E0B"), 0, "Festival")
+        addLegendDot(Color.TRANSPARENT, palette.teal, "Today")
+        card.addView(legendRow)
+
+        // Connected 7-Column Month Grid inside 16dp bordered box
+        val gridShell = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundBox(context, palette.border, 16, palette.border, 1)
+            setPadding(dp(context, 1), dp(context, 1), dp(context, 1), dp(context, 1))
+        }
+        val hdrRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(palette.cardAlt)
+        }
         for (idx in 0 until 7) {
             hdrRow.addView(makeLabel(
                 context,
                 dayNames[idx],
-                11.5f,
+                10.5f,
                 if (idx == 5) palette.tealText else palette.mutedText,
                 bold = true
             ).apply {
                 gravity = Gravity.CENTER
+                setPadding(0, dp(context, 8), 0, dp(context, 8))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
         }
-        card.addView(hdrRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(context, 6)
-        })
+        gridShell.addView(hdrRow)
 
-        // 7-column Month Grid
-        var cellIndex = 0
+        var cellIdx = 0
         var weekRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        fun pushCell(v: View) {
-            weekRow.addView(v, LinearLayout.LayoutParams(0, dp(context, 52), 1f).apply {
-                setMargins(dp(context, 2), dp(context, 2), dp(context, 2), dp(context, 2))
+        fun pushGridCell(v: View) {
+            weekRow.addView(v, LinearLayout.LayoutParams(0, dp(context, 64), 1f).apply {
+                setMargins(0, dp(context, 1), if (cellIdx % 7 < 6) dp(context, 1) else 0, 0)
             })
-            cellIndex++
-            if (cellIndex % 7 == 0) {
-                card.addView(weekRow)
+            cellIdx++
+            if (cellIdx % 7 == 0) {
+                gridShell.addView(weekRow)
                 weekRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             }
         }
 
+        val vacCellBg = if (palette.dark) Color.parseColor("#092A22") else Color.parseColor("#ECFDF5")
+        val festCellBg = if (palette.dark) Color.parseColor("#2A1D09") else Color.parseColor("#FFFBEB")
+        val friCellBg = if (palette.dark) Color.parseColor("#0D1526") else Color.parseColor("#FAFAF8")
+        val emptyCellBg = if (palette.dark) Color.parseColor("#060B17") else Color.parseColor("#F8FAFC")
+
         for (b in 0 until firstDow) {
-            pushCell(View(context))
+            pushGridCell(View(context).apply { setBackgroundColor(emptyCellBg) })
         }
         for (day in 1..daysInMonth) {
             val dk = String.format(Locale.US, "%04d-%02d-%02d", viewYear, viewMonth + 1, day)
-            val events = mergedMap[dk].orEmpty()
+            val events = filteredMap[dk].orEmpty()
             val hasVac = events.any { it.isVacation }
             val hasFest = events.any { !it.isVacation }
             val isToday = dk == todayKey
             val isSelected = dk == selectedDateKey
+            val isFri = ((firstDow + day - 1) % 7) == 5
             val h = NativeHolidays.hijriPartsForYmd(viewYear, viewMonth + 1, day)
 
+            val cellBg = when {
+                isSelected -> palette.tealSoft
+                hasVac -> vacCellBg
+                hasFest -> festCellBg
+                isFri -> friCellBg
+                else -> palette.card
+            }
             val cell = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                background = when {
-                    isSelected -> roundBox(context, palette.tealSoft, 10, palette.teal, 2)
-                    hasVac -> roundBox(context, Color.argb(26, 225, 29, 72), 10, Color.argb(95, 225, 29, 72), 1)
-                    hasFest -> roundBox(context, palette.goldBg, 10, palette.goldBorder, 1)
-                    isToday -> roundBox(context, palette.cardAlt, 10, palette.teal, 1)
-                    else -> roundBox(context, palette.cardAlt, 10, palette.border, 1)
+                setPadding(dp(context, 4), dp(context, 4), dp(context, 4), dp(context, 3))
+                if (isSelected) {
+                    background = roundBox(context, cellBg, 2, palette.teal, 2)
+                } else {
+                    setBackgroundColor(cellBg)
                 }
                 setOnClickListener {
                     selectedDateKey = dk
                     renderContent(root, palette, place, tzId, todayKey)
                 }
             }
-            cell.addView(makeLabel(
+
+            val topLine = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val dayBadge = makeLabel(
                 context,
                 day.toString(),
-                13.5f,
-                if (isSelected) palette.tealText else palette.text,
-                bold = true
-            ).apply { gravity = Gravity.CENTER })
-            cell.addView(makeLabel(context, h.day.toString() + " H", 9.5f, palette.mutedText).apply {
+                12f,
+                when {
+                    isToday -> Color.WHITE
+                    hasVac -> if (palette.dark) Color.parseColor("#6EE7B7") else Color.parseColor("#065F46")
+                    else -> palette.text
+                },
+                bold = true,
+                mono = true
+            ).apply {
                 gravity = Gravity.CENTER
-            })
+                if (isToday) {
+                    background = roundBox(context, palette.teal, 6)
+                }
+            }
+            topLine.addView(dayBadge, LinearLayout.LayoutParams(dp(context, 22), dp(context, 22)))
+            topLine.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+            topLine.addView(makeLabel(context, h.day.toString(), 9.5f, palette.mutedText, medium = true))
+            cell.addView(topLine)
+
             if (events.isNotEmpty()) {
-                val dot = if (hasVac && hasFest) "◆" else "●"
-                val dotColor = if (hasVac) Color.parseColor("#E11D48") else Color.parseColor("#D97706")
-                cell.addView(makeLabel(context, dot, 8.5f, dotColor, bold = true).apply {
-                    gravity = Gravity.CENTER
+                val firstEv = events.first()
+                val pillFill = if (firstEv.isVacation) {
+                    if (palette.dark) Color.argb(60, 16, 185, 129) else Color.argb(36, 5, 150, 105)
+                } else {
+                    if (palette.dark) Color.argb(60, 245, 158, 11) else Color.argb(38, 245, 158, 11)
+                }
+                val pillFg = if (firstEv.isVacation) {
+                    if (palette.dark) Color.parseColor("#A7F3D0") else Color.parseColor("#065F46")
+                } else {
+                    if (palette.dark) Color.parseColor("#FDE68A") else Color.parseColor("#78350F")
+                }
+                val tag = makeLabel(context, firstEv.name, 9f, pillFg, bold = true).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(dp(context, 3), dp(context, 1), dp(context, 3), dp(context, 1))
+                    background = roundBox(context, pillFill, 4)
+                }
+                cell.addView(tag, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(context, 4)
                 })
             }
-            pushCell(cell)
+            pushGridCell(cell)
         }
-        while (cellIndex % 7 != 0) {
-            pushCell(View(context))
+        while (cellIdx % 7 != 0) {
+            pushGridCell(View(context).apply { setBackgroundColor(emptyCellBg) })
         }
+        card.addView(gridShell)
 
-        // Selected Day Panel
+        // Selected Day Details Box (rounded-2xl 16dp)
         val selBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
-            background = roundBox(context, palette.cardAlt, 12, palette.border, 1)
+            setPadding(dp(context, 14), dp(context, 14), dp(context, 14), dp(context, 14))
+            background = roundBox(context, palette.cardAlt, 16, palette.border, 1)
+        }
+        val selHdr = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
         val sp = selectedDateKey.split("-")
+        val prettySel = if (sp.size == 3) {
+            runCatching {
+                val calS = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                    clear(); set(sp[0].toInt(), sp[1].toInt() - 1, sp[2].toInt(), 12, 0, 0)
+                }
+                SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }.format(calS.time)
+            }.getOrDefault(selectedDateKey)
+        } else selectedDateKey
         val selHijri = if (sp.size == 3) NativeHolidays.hijriPartsForYmd(sp[0].toInt(), sp[1].toInt(), sp[2].toInt()).label else ""
-        selBox.addView(makeLabel(context, selectedDateKey + " · " + selHijri, 13f, palette.text, bold = true))
-        val selEvents = mergedMap[selectedDateKey].orEmpty()
-        if (selEvents.isEmpty()) {
-            selBox.addView(makeLabel(context, "No official holidays or festivals on this date.", 12f, palette.mutedText).apply {
-                setPadding(0, dp(context, 4), 0, 0)
+
+        val selLeft = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        selLeft.addView(makeLabel(context, "SELECTED DAY DETAILS", 11f, palette.tealText, bold = true).apply {
+            letterSpacing = 0.08f
+        })
+        selLeft.addView(makeLabel(context, prettySel, 15.5f, palette.text, bold = true).apply {
+            setPadding(0, dp(context, 2), 0, 0)
+        })
+        selHdr.addView(selLeft)
+
+        if (selHijri.isNotEmpty()) {
+            selHdr.addView(makeLabel(context, selHijri, 11.5f, palette.subText, bold = true).apply {
+                setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
+                background = roundBox(context, palette.card, 10, palette.border, 1)
             })
+        }
+        selBox.addView(selHdr)
+
+        val selEvents = filteredMap[selectedDateKey].orEmpty()
+        if (selEvents.isEmpty()) {
+            selBox.addView(makeLabel(
+                context,
+                "No official vacation or major festival recorded on this date in " + NativeHolidays.countryLabel(cc) + ".",
+                13f,
+                palette.mutedText
+            ).apply { setPadding(0, dp(context, 8), 0, 0) })
         } else {
             for (ev in selEvents) {
-                val c = if (ev.isVacation) Color.parseColor("#E11D48") else Color.parseColor("#D97706")
-                selBox.addView(makeLabel(context, "• " + ev.name + " (" + ev.category + ")", 12.5f, c, bold = true).apply {
-                    setPadding(0, dp(context, 4), 0, 0)
+                val evCard = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
+                    background = roundBox(context, palette.card, 12, palette.border, 1)
+                }
+                evCard.addView(makeLabel(context, ev.name, 14f, palette.text, bold = true).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                val badgeBg = if (ev.isVacation) {
+                    if (palette.dark) Color.argb(60, 16, 185, 129) else Color.argb(34, 5, 150, 105)
+                } else {
+                    if (palette.dark) Color.argb(60, 245, 158, 11) else Color.argb(38, 245, 158, 11)
+                }
+                val badgeFg = if (ev.isVacation) {
+                    if (palette.dark) Color.parseColor("#A7F3D0") else Color.parseColor("#065F46")
+                } else {
+                    if (palette.dark) Color.parseColor("#FDE68A") else Color.parseColor("#92400E")
+                }
+                evCard.addView(makeLabel(context, ev.category, 11f, badgeFg, bold = true).apply {
+                    setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
+                    background = roundBox(context, badgeBg, 8)
+                })
+                selBox.addView(evCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(context, 8)
                 })
             }
         }
         card.addView(selBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(context, 12)
+            topMargin = dp(context, 14)
+        })
+        root.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(context, 14)
         })
 
-        // Month Events Directory
-        card.addView(makeLabel(context, "Holidays & Festivals This Month", 13.5f, palette.text, bold = true).apply {
-            setPadding(0, dp(context, 14), 0, dp(context, 6))
-        })
+        // Card 2: Holidays Directory Card (rounded-3xl 24dp)
+        val dirCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(context, 16), dp(context, 18), dp(context, 16), dp(context, 18))
+            background = roundBox(context, palette.card, 24, palette.border, 1)
+        }
         val prefix = String.format(Locale.US, "%04d-%02d-", viewYear, viewMonth + 1)
-        val monthEvents = mergedMap.entries
-            .filter { it.key.startsWith(prefix) }
-            .flatMap { it.value }
-        if (monthEvents.isEmpty()) {
-            card.addView(makeLabel(context, "No major holidays listed for this month.", 12f, palette.mutedText))
+        val monthList = filteredList.filter { it.dateKey.startsWith(prefix) }
+        val shownList = if (listScope == "year") filteredList else monthList
+
+        val dirHdrText = if (listScope == "year") {
+            "All " + viewYear + " Holidays in " + NativeHolidays.countryLabel(cc) + " (" + filteredList.size + ")"
         } else {
-            for (ev in monthEvents) {
+            monthNames[viewMonth] + " " + viewYear + " Holidays (" + monthList.size + ")"
+        }
+        dirCard.addView(makeLabel(context, dirHdrText, 16f, palette.text, bold = true))
+        dirCard.addView(makeLabel(context, "Includes official public vacations, national days, and Hijri festivals", 12f, palette.mutedText).apply {
+            setPadding(0, dp(context, 2), 0, dp(context, 10))
+        })
+
+        val scopeTrack = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(context, 4), dp(context, 4), dp(context, 4), dp(context, 4))
+            background = roundBox(context, palette.cardAlt, 12, palette.border, 1)
+        }
+        fun addScopeTab(key: String, label: String) {
+            val act = (listScope == key)
+            scopeTrack.addView(TextView(context).apply {
+                text = label
+                textSize = 12.5f
+                gravity = Gravity.CENTER
+                typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                setTextColor(if (act) palette.tealHeading else palette.mutedText)
+                setPadding(dp(context, 8), dp(context, 7), dp(context, 8), dp(context, 7))
+                background = if (act) roundBox(context, palette.card, 9) else null
+                setOnClickListener {
+                    listScope = key
+                    renderContent(root, palette, place, tzId, todayKey)
+                }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        addScopeTab("month", "This Month (" + monthList.size + ")")
+        addScopeTab("year", "Full Year (" + filteredList.size + ")")
+        dirCard.addView(scopeTrack)
+        dirCard.addView(dividerLine(context, palette.borderLight, 12, 6))
+
+        if (shownList.isEmpty()) {
+            dirCard.addView(makeLabel(
+                context,
+                "No official holidays or festivals in " + monthNames[viewMonth] + " " + viewYear + ". Switch to Full Year above.",
+                13f,
+                palette.mutedText
+            ).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(context, 14), 0, dp(context, 10))
+            })
+        } else {
+            shownList.forEachIndexed { idx, ev ->
+                val ep = ev.dateKey.split("-")
+                val mIdx = (ep.getOrNull(1)?.toIntOrNull() ?: 1) - 1
+                val dNum = ep.getOrNull(2)?.toIntOrNull() ?: 1
+                val yNum = ep.getOrNull(0)?.toIntOrNull() ?: viewYear
+                val hijri = NativeHolidays.hijriPartsForYmd(yNum, mIdx + 1, dNum)
+
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
-                    background = roundBox(context, palette.cardAlt, 10, palette.border, 1)
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(context, 4), dp(context, 10), dp(context, 4), dp(context, 10))
+                    setOnClickListener {
+                        viewYear = yNum
+                        viewMonth = mIdx
+                        selectedDateKey = ev.dateKey
+                        renderContent(root, palette, place, tzId, todayKey)
+                    }
                 }
-                row.addView(makeLabel(context, ev.dateKey, 11.5f, palette.mutedText, bold = true, mono = true).apply {
-                    setPadding(0, 0, dp(context, 8), 0)
-                })
-                row.addView(makeLabel(context, ev.name, 12.5f, palette.text, bold = true).apply {
+                val dateBadgeBg = if (ev.isVacation) vacCellBg else festCellBg
+                val dateBadgeBorder = if (ev.isVacation) {
+                    if (palette.dark) Color.parseColor("#065F46") else Color.parseColor("#A7F3D0")
+                } else {
+                    palette.goldBorder
+                }
+                val dateBadgeFg = if (ev.isVacation) {
+                    if (palette.dark) Color.parseColor("#A7F3D0") else Color.parseColor("#065F46")
+                } else {
+                    palette.goldText
+                }
+                val dateSquare = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    background = roundBox(context, dateBadgeBg, 12, dateBadgeBorder, 1)
+                    addView(makeLabel(context, monthShort[mIdx.coerceIn(0, 11)], 9.5f, dateBadgeFg, bold = true).apply { gravity = Gravity.CENTER })
+                    addView(makeLabel(context, dNum.toString(), 15f, dateBadgeFg, bold = true).apply { gravity = Gravity.CENTER })
+                }
+                row.addView(dateSquare, LinearLayout.LayoutParams(dp(context, 46), dp(context, 46)).apply { rightMargin = dp(context, 12) })
+
+                val midCol = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                midCol.addView(makeLabel(context, ev.name, 14f, palette.text, bold = true))
+                midCol.addView(makeLabel(context, ev.dateKey + " · " + hijri.label, 11.5f, palette.mutedText))
+                row.addView(midCol)
+
+                val catBg = if (ev.isVacation) {
+                    if (palette.dark) Color.argb(60, 16, 185, 129) else Color.argb(34, 5, 150, 105)
+                } else {
+                    if (palette.dark) Color.argb(60, 245, 158, 11) else Color.argb(38, 245, 158, 11)
+                }
+                row.addView(makeLabel(context, if (ev.isVacation) "Vacation" else "Festival", 11f, dateBadgeFg, bold = true).apply {
+                    setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
+                    background = roundBox(context, catBg, 8)
                 })
-                row.addView(makeLabel(
-                    context,
-                    if (ev.isVacation) "Vacation" else "Festival",
-                    11f,
-                    if (ev.isVacation) Color.parseColor("#E11D48") else Color.parseColor("#D97706"),
-                    bold = true
-                ))
-                card.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(context, 5)
-                })
+                dirCard.addView(row)
+                if (idx < shownList.lastIndex) {
+                    dirCard.addView(dividerLine(context, palette.borderLight))
+                }
             }
         }
+        root.addView(dirCard)
 
-        root.addView(card)
-
-        // Optional live fetch of public holidays if online & not yet cached
         if (!apiHolidaysCache.containsKey(cacheKey)) {
             thread(start = true) {
                 val live = NativeHolidays.fetchPublicHolidaysIfOnline(cc, viewYear) ?: emptyList()
@@ -621,7 +888,10 @@ class HolidayCalendarController(
     }
 }
 
-class QuranReaderController(private val activity: Activity) {
+class QuranReaderController(
+    private val activity: Activity,
+    private val onClose: () -> Unit = {}
+) {
     private val arDigits = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
     private var surahArray: JSONArray? = null
     private var juzArray: JSONArray? = null
@@ -629,23 +899,31 @@ class QuranReaderController(private val activity: Activity) {
 
     private val prefs = activity.getSharedPreferences("alex_quran_prefs", Context.MODE_PRIVATE)
     private var currentPage = prefs.getInt("last_page", 1).coerceIn(1, 604)
-    private var zoomSp = prefs.getFloat("zoom_sp", 22f).coerceIn(16f, 36f)
+    private var zoomScale = prefs.getFloat("zoom_scale", 1.0f).coerceIn(0.75f, 2.2f)
     private var paperTheme = prefs.getString("paper_theme", "cream") ?: "cream" // cream | sepia | night
     private var isLandscape = false
 
-    private var rootWrap: LinearLayout? = null
+    private var surahTitleHeaderTv: TextView? = null
+    private var subtitleHeaderTv: TextView? = null
     private var mushafCard: LinearLayout? = null
-    private var surahTitleTv: TextView? = null
-    private var juzTv: TextView? = null
-    private var ayahTv: TextView? = null
-    private var pageNumArTv: TextView? = null
-    private var pageBadgeBtn: Button? = null
-    private var stopToggleBtn: Button? = null
-    private var goStopBtn: Button? = null
+    private var metaJuzTv: TextView? = null
+    private var metaSurahTv: TextView? = null
+    private var metaPageTv: TextView? = null
+    private var metaDividerView: View? = null
+    private var metaBmIcon: VectorIconView? = null
+    private var surahsContainer: LinearLayout? = null
+    private var footerPageTv: TextView? = null
+    private var footerPctTv: TextView? = null
+    private var prevFooterBtn: LinearLayout? = null
+    private var nextFooterBtn: LinearLayout? = null
+    private var stopToolbarBtn: LinearLayout? = null
+    private var stopToolbarIcon: VectorIconView? = null
+    private var stopToolbarLabel: TextView? = null
+    private var goStopBtn: LinearLayout? = null
+    private var goStopLabel: TextView? = null
+    private var zoomLabelTv: TextView? = null
+    private var themeBtns = HashMap<String, TextView>()
     private var progressBar: ProgressBar? = null
-    private var pctTv: TextView? = null
-    private var themeBtn: Button? = null
-    private var landscapeBtn: Button? = null
 
     private fun toArabicNum(n: Int): String =
         n.toString().map { c -> if (c in '0'..'9') arDigits[c - '0'] else c }.joinToString("")
@@ -703,143 +981,99 @@ class QuranReaderController(private val activity: Activity) {
     fun createView(palette: AppPalette): View {
         ensureLoaded()
 
-        val root = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 14))
-        }
-        rootWrap = root
+        val darkHeader = Color.parseColor("#0F172A")
+        val darkStage = Color.parseColor("#020617")
+        val darkBtn = Color.parseColor("#1E293B")
+        val darkBorder = Color.parseColor("#334155")
+        val slateBorder = Color.parseColor("#1E293B")
+        val tealSolid = Color.parseColor("#0F766E")
+        val tealAccent = Color.parseColor("#2DD4BF")
 
-        // Toolbar row 1: Title + Controls
-        val ctrlScroll = HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false }
+        val studioRoot = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(darkStage)
+        }
+
+        // Top Bar matching QuranReaderPanel.tsx header
+        val topHeader = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(darkHeader)
+            setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10))
+        }
+
+        val brandLine = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val bookBox = LinearLayout(activity).apply {
+            gravity = Gravity.CENTER
+            background = roundBox(activity, Color.parseColor("#113438"), 10, Color.parseColor("#115E59"), 1)
+            addView(VectorIconView(activity, "book", tealAccent, 2f), LinearLayout.LayoutParams(dp(activity, 17), dp(activity, 17)))
+        }
+        brandLine.addView(bookBox, LinearLayout.LayoutParams(dp(activity, 34), dp(activity, 34)).apply { rightMargin = dp(activity, 10) })
+
+        val hCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val hTitleRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        hTitleRow.addView(makeLabel(activity, "القرآن الكريم", 15f, Color.WHITE, bold = true).apply { rightPaddingCompat(dp(activity, 8)) })
+        val sBadge = makeLabel(activity, "Al-Fatihah", 11.5f, Color.parseColor("#5EEAD4"), bold = true).apply {
+            setPadding(dp(activity, 8), dp(activity, 2), dp(activity, 8), dp(activity, 2))
+            background = roundBox(activity, Color.parseColor("#0B2E2B"), 8, Color.parseColor("#115E59"), 1)
+        }.also { surahTitleHeaderTv = it }
+        hTitleRow.addView(sBadge)
+        hCol.addView(hTitleRow)
+        val subTv = makeLabel(activity, "Offline · Page 1/604 · Juz 1", 11f, Color.parseColor("#94A3B8")).also { subtitleHeaderTv = it }
+        hCol.addView(subTv)
+        brandLine.addView(hCol)
+
+        val closePill = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(activity, 10), dp(activity, 6), dp(activity, 10), dp(activity, 6))
+            background = roundBox(activity, tealSolid, 10)
+            setOnClickListener {
+                if (isLandscape) {
+                    isLandscape = false
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+                onClose()
+            }
+            addView(VectorIconView(activity, "close", Color.WHITE, 2.2f), LinearLayout.LayoutParams(dp(activity, 14), dp(activity, 14)).apply { rightMargin = dp(activity, 4) })
+            addView(makeLabel(activity, "Close", 12f, Color.WHITE, bold = true))
+        }
+        brandLine.addView(closePill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(activity, 34)))
+        topHeader.addView(brandLine)
+
+        // Compact Scrollable Toolbar Row
+        val ctrlScroll = HorizontalScrollView(activity).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(0, dp(activity, 8), 0, 0)
+        }
         val ctrlRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        val lb = Button(activity).apply {
-            text = if (isLandscape) "Portrait" else "Landscape"
-            isAllCaps = false
-            textSize = 12f
-            setTextColor(palette.text)
-            setPadding(dp(activity, 10), dp(activity, 4), dp(activity, 10), dp(activity, 4))
-            background = roundBox(activity, palette.card, 10, palette.border, 1)
-            setOnClickListener {
-                isLandscape = !isLandscape
-                activity.requestedOrientation = if (isLandscape) {
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                } else {
-                    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                }
-                text = if (isLandscape) "Portrait" else "Landscape"
-            }
-        }.also { landscapeBtn = it }
-
-        val indexBtn = Button(activity).apply {
-            text = "Index (114 / 30)"
-            isAllCaps = false
-            textSize = 12.5f
-            setTextColor(Color.WHITE)
-            setPadding(dp(activity, 12), dp(activity, 4), dp(activity, 12), dp(activity, 4))
-            background = roundBox(activity, palette.teal, 10)
+        val indexBtn = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(activity, 10), dp(activity, 6), dp(activity, 10), dp(activity, 6))
+            background = roundBox(activity, darkBtn, 10, darkBorder, 1)
             setOnClickListener { openIndexDialog(palette) }
+            addView(VectorIconView(activity, "list", tealAccent, 2f), LinearLayout.LayoutParams(dp(activity, 14), dp(activity, 14)).apply { rightMargin = dp(activity, 5) })
+            addView(makeLabel(activity, "Index", 12f, Color.WHITE, bold = true))
         }
+        ctrlRow.addView(indexBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(activity, 34)).apply { rightMargin = dp(activity, 6) })
 
-        val zoomMinus = Button(activity).apply {
-            text = "A-"
-            isAllCaps = false
-            textSize = 12f
-            setTextColor(palette.text)
-            background = roundBox(activity, palette.card, 10, palette.border, 1)
-            setOnClickListener {
-                zoomSp = (zoomSp - 2f).coerceAtLeast(16f)
-                prefs.edit().putFloat("zoom_sp", zoomSp).apply()
-                renderPage(currentPage)
-            }
-        }
-        val zoomPlus = Button(activity).apply {
-            text = "A+"
-            isAllCaps = false
-            textSize = 12f
-            setTextColor(palette.text)
-            background = roundBox(activity, palette.card, 10, palette.border, 1)
-            setOnClickListener {
-                zoomSp = (zoomSp + 2f).coerceAtMost(36f)
-                prefs.edit().putFloat("zoom_sp", zoomSp).apply()
-                renderPage(currentPage)
-            }
-        }
-
-        val tb = Button(activity).apply {
-            text = paperTheme.replaceFirstChar { it.uppercase() }
-            isAllCaps = false
-            textSize = 12f
-            setTextColor(palette.text)
-            setPadding(dp(activity, 10), dp(activity, 4), dp(activity, 10), dp(activity, 4))
-            background = roundBox(activity, palette.card, 10, palette.border, 1)
-            setOnClickListener {
-                paperTheme = when (paperTheme) {
-                    "cream" -> "sepia"
-                    "sepia" -> "night"
-                    else -> "cream"
-                }
-                prefs.edit().putString("paper_theme", paperTheme).apply()
-                text = paperTheme.replaceFirstChar { it.uppercase() }
-                renderPage(currentPage)
-            }
-        }.also { themeBtn = it }
-
-        ctrlRow.addView(indexBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(activity, 36)).apply { rightMargin = dp(activity, 6) })
-        ctrlRow.addView(tb, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(activity, 36)).apply { rightMargin = dp(activity, 6) })
-        ctrlRow.addView(zoomMinus, LinearLayout.LayoutParams(dp(activity, 42), dp(activity, 36)).apply { rightMargin = dp(activity, 4) })
-        ctrlRow.addView(zoomPlus, LinearLayout.LayoutParams(dp(activity, 42), dp(activity, 36)).apply { rightMargin = dp(activity, 6) })
-        ctrlRow.addView(lb, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(activity, 36)))
-        ctrlScroll.addView(ctrlRow)
-        root.addView(ctrlScroll)
-
-        // Page navigation + Stop Reading Sign bar
-        val pageNavRow = LinearLayout(activity).apply {
+        val sIcon = VectorIconView(activity, "bookmark", Color.parseColor("#FBBF24"), 2f).also { stopToolbarIcon = it }
+        val sLbl = makeLabel(activity, "Stop Sign", 12f, Color.WHITE, bold = true).also { stopToolbarLabel = it }
+        val stopBtn = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(activity, 8), 0, dp(activity, 8))
-        }
-        val prevPageBtn = Button(activity).apply {
-            text = "◀ Prev"
-            isAllCaps = false
-            textSize = 12.5f
-            setTextColor(palette.text)
-            background = roundBox(activity, palette.card, 10, palette.border, 1)
-            setOnClickListener { turnPage(-1) }
-        }
-        val pBadge = Button(activity).apply {
-            text = "Page 1 / 604"
-            isAllCaps = false
-            textSize = 13f
-            setTextColor(palette.tealText)
-            background = roundBox(activity, palette.tealSoft, 10, palette.tealBorder, 1)
-            setOnClickListener { promptJumpPage() }
-        }.also { pageBadgeBtn = it }
-        val nextPageBtn = Button(activity).apply {
-            text = "Next ▶"
-            isAllCaps = false
-            textSize = 12.5f
-            setTextColor(palette.text)
-            background = roundBox(activity, palette.card, 10, palette.border, 1)
-            setOnClickListener { turnPage(1) }
-        }
-        pageNavRow.addView(prevPageBtn, LinearLayout.LayoutParams(0, dp(activity, 38), 1f).apply { rightMargin = dp(activity, 6) })
-        pageNavRow.addView(pBadge, LinearLayout.LayoutParams(0, dp(activity, 38), 1.3f).apply { rightMargin = dp(activity, 6) })
-        pageNavRow.addView(nextPageBtn, LinearLayout.LayoutParams(0, dp(activity, 38), 1f))
-        root.addView(pageNavRow)
-
-        val stopRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(activity, 8))
-        }
-        val stBtn = Button(activity).apply {
-            text = "Set Stop Sign Here (علامة التوقف)"
-            isAllCaps = false
-            textSize = 12f
+            setPadding(dp(activity, 10), dp(activity, 6), dp(activity, 10), dp(activity, 6))
+            background = roundBox(activity, darkBtn, 10, darkBorder, 1)
             setOnClickListener {
                 val arr = pagesArray ?: return@setOnClickListener
                 val pObj = arr.optJSONArray(currentPage - 1) ?: return@setOnClickListener
@@ -855,78 +1089,220 @@ class QuranReaderController(private val activity: Activity) {
                     saveStopSign(currentPage, sNum, aNum)
                 }
             }
-        }.also { stopToggleBtn = it }
-        val gsBtn = Button(activity).apply {
-            text = "Go to Stop Sign"
-            isAllCaps = false
-            textSize = 12f
-            visibility = View.GONE
-            setTextColor(palette.tealText)
-            background = roundBox(activity, palette.tealSoft, 10, palette.tealBorder, 1)
-            setOnClickListener {
-                readStopSign()?.let { goToPage(it.first) }
-            }
-        }.also { goStopBtn = it }
-        stopRow.addView(stBtn, LinearLayout.LayoutParams(0, dp(activity, 38), 1f))
-        stopRow.addView(gsBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(activity, 38)).apply {
-            leftMargin = dp(activity, 6)
-        })
-        root.addView(stopRow)
+            addView(sIcon, LinearLayout.LayoutParams(dp(activity, 14), dp(activity, 14)).apply { rightMargin = dp(activity, 5) })
+            addView(sLbl)
+        }.also { stopToolbarBtn = it }
+        ctrlRow.addView(stopBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(activity, 34)).apply { rightMargin = dp(activity, 6) })
 
-        // Mushaf Paper Card
-        val mCard = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(activity, 16), dp(activity, 14), dp(activity, 16), dp(activity, 16))
-        }.also { mushafCard = it }
-        val hdr = LinearLayout(activity).apply {
+        val gsLbl = makeLabel(activity, "Go p.1", 11.5f, Color.parseColor("#FDE68A"), bold = true).also { goStopLabel = it }
+        val gsBtn = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(activity, 8))
+            visibility = View.GONE
+            setPadding(dp(activity, 9), dp(activity, 6), dp(activity, 9), dp(activity, 6))
+            background = roundBox(activity, Color.parseColor("#2A1D09"), 10, Color.parseColor("#D97706"), 1)
+            setOnClickListener { readStopSign()?.let { goToPage(it.first) } }
+            addView(VectorIconView(activity, "bookmark_filled", Color.parseColor("#FBBF24"), 2f), LinearLayout.LayoutParams(dp(activity, 13), dp(activity, 13)).apply { rightMargin = dp(activity, 4) })
+            addView(gsLbl)
+        }.also { goStopBtn = it }
+        ctrlRow.addView(gsBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(activity, 34)).apply { rightMargin = dp(activity, 6) })
+
+        // Theme segmented pill: Cream | Sepia | Night
+        val themeTrack = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(activity, 3), dp(activity, 3), dp(activity, 3), dp(activity, 3))
+            background = roundBox(activity, darkBtn, 10, darkBorder, 1)
         }
-        val sTitle = makeLabel(activity, "سُورَةُ الْفَاتِحَةِ", 16f, palette.text, bold = true).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }.also { surahTitleTv = it }
-        val jLbl = makeLabel(activity, "Juz 1", 12f, palette.tealText, bold = true).also { juzTv = it }
-        hdr.addView(sTitle)
-        hdr.addView(jLbl)
-        mCard.addView(hdr)
+        themeBtns.clear()
+        for ((tKey, tName) in listOf("cream" to "Cream", "sepia" to "Sepia", "night" to "Night")) {
+            val tb = makeLabel(activity, tName, 11.5f, Color.WHITE, bold = true).apply {
+                setPadding(dp(activity, 8), dp(activity, 4), dp(activity, 8), dp(activity, 4))
+                setOnClickListener {
+                    paperTheme = tKey
+                    prefs.edit().putString("paper_theme", paperTheme).apply()
+                    renderPage(currentPage)
+                }
+            }
+            themeBtns[tKey] = tb
+            themeTrack.addView(tb)
+        }
+        ctrlRow.addView(themeTrack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(activity, 34)).apply { rightMargin = dp(activity, 6) })
 
-        val aBody = TextView(activity).apply {
-            textDirection = View.TEXT_DIRECTION_RTL
-            gravity = Gravity.RIGHT
-            setLineSpacing(dp(activity, 6).toFloat(), 1.45f)
-            movementMethod = LinkMovementMethod.getInstance()
-            highlightColor = Color.TRANSPARENT
-        }.also { ayahTv = it }
-        mCard.addView(aBody)
+        // Zoom Pill (A- | 100% | A+)
+        val zoomPill = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(activity, 4), dp(activity, 2), dp(activity, 4), dp(activity, 2))
+            background = roundBox(activity, darkBtn, 10, darkBorder, 1)
+        }
+        val zOut = makeLabel(activity, "A-", 12f, Color.parseColor("#CBD5E1"), bold = true).apply {
+            setPadding(dp(activity, 8), dp(activity, 4), dp(activity, 8), dp(activity, 4))
+            setOnClickListener {
+                zoomScale = (zoomScale - 0.15f).coerceAtLeast(0.75f)
+                prefs.edit().putFloat("zoom_scale", zoomScale).apply()
+                renderPage(currentPage)
+            }
+        }
+        val zLbl = makeLabel(activity, "100%", 11.5f, tealAccent, bold = true, mono = true).apply {
+            setPadding(dp(activity, 4), 0, dp(activity, 4), 0)
+        }.also { zoomLabelTv = it }
+        val zIn = makeLabel(activity, "A+", 12f, Color.parseColor("#CBD5E1"), bold = true).apply {
+            setPadding(dp(activity, 8), dp(activity, 4), dp(activity, 8), dp(activity, 4))
+            setOnClickListener {
+                zoomScale = (zoomScale + 0.15f).coerceAtMost(2.2f)
+                prefs.edit().putFloat("zoom_scale", zoomScale).apply()
+                renderPage(currentPage)
+            }
+        }
+        zoomPill.addView(zOut)
+        zoomPill.addView(zLbl)
+        zoomPill.addView(zIn)
+        ctrlRow.addView(zoomPill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(activity, 34)).apply { rightMargin = dp(activity, 6) })
 
-        val pAr = makeLabel(activity, "١", 13f, palette.mutedText, bold = true).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(activity, 10), 0, 0)
-        }.also { pageNumArTv = it }
-        mCard.addView(pAr)
+        val landBtn = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(activity, 9), dp(activity, 6), dp(activity, 9), dp(activity, 6))
+            background = roundBox(activity, Color.parseColor("#0B2E2B"), 10, Color.parseColor("#0F766E"), 1)
+            setOnClickListener {
+                isLandscape = !isLandscape
+                activity.requestedOrientation = if (isLandscape) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            }
+            addView(VectorIconView(activity, "maximize", tealAccent, 2f), LinearLayout.LayoutParams(dp(activity, 13), dp(activity, 13)).apply { rightMargin = dp(activity, 4) })
+            addView(makeLabel(activity, if (isLandscape) "Portrait" else "Landscape", 11.5f, Color.parseColor("#5EEAD4"), bold = true))
+        }
+        ctrlRow.addView(landBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(activity, 34)))
 
-        root.addView(mCard)
+        ctrlScroll.addView(ctrlRow)
+        topHeader.addView(ctrlScroll)
+        studioRoot.addView(topHeader)
+        studioRoot.addView(dividerLine(activity, slateBorder))
 
-        // Footer Progress bar
-        val footer = LinearLayout(activity).apply {
+        // Mushaf Paper Stage
+        val paperStage = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(activity, 10), 0, 0)
+            setPadding(dp(activity, 12), dp(activity, 14), dp(activity, 12), dp(activity, 14))
         }
+        val mCard = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(activity, 16), dp(activity, 16), dp(activity, 16), dp(activity, 18))
+        }.also { mushafCard = it }
+
+        // RTL Metadata Top Row inside Paper Card
+        val metaRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(activity, 10))
+        }
+        val mJuz = makeLabel(activity, "الجزء ١", 12.5f, Color.parseColor("#78350F"), bold = true).also { metaJuzTv = it }
+        val mSurah = makeLabel(activity, "سورة الفاتحة", 16f, Color.parseColor("#78350F"), bold = true).apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }.also { metaSurahTv = it }
+        val mPage = makeLabel(activity, "صفحة ١ (1)", 12.5f, Color.parseColor("#78350F"), bold = true, mono = true).apply {
+            setPadding(0, 0, dp(activity, 6), 0)
+        }.also { metaPageTv = it }
+        val bmBtn = VectorIconView(activity, "bookmark", Color.parseColor("#94A3B8"), 2f).apply {
+            setOnClickListener {
+                val list = readBookmarks()
+                if (list.contains(currentPage)) list.remove(currentPage) else list.add(currentPage)
+                saveBookmarks(list)
+                renderPage(currentPage)
+            }
+        }.also { metaBmIcon = it }
+
+        metaRow.addView(mJuz)
+        metaRow.addView(mSurah)
+        metaRow.addView(mPage)
+        metaRow.addView(bmBtn, LinearLayout.LayoutParams(dp(activity, 20), dp(activity, 20)))
+        mCard.addView(metaRow)
+
+        val mDiv = View(activity).apply {
+            setBackgroundColor(Color.parseColor("#FDE68A"))
+        }.also { metaDividerView = it }
+        mCard.addView(mDiv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 2)).apply {
+            bottomMargin = dp(activity, 14)
+        })
+
+        val sContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+        }.also { surahsContainer = it }
+        mCard.addView(sContainer)
+
+        paperStage.addView(mCard)
+        val paperScroll = ScrollView(activity).apply {
+            isFillViewport = true
+            addView(paperStage)
+        }
+        studioRoot.addView(paperScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // Khatmah Progress Bar
         val pBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 604
             progress = currentPage
+            progressTintList = ColorStateList.valueOf(Color.parseColor("#14B8A6"))
+            progressBackgroundTintList = ColorStateList.valueOf(slateBorder)
         }.also { progressBar = it }
-        val pTxt = makeLabel(activity, "Offline Built-in Mushaf · Tap any ayah to set Stop Sign", 11.5f, palette.mutedText).apply {
+        studioRoot.addView(pBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 4)))
+
+        // Bottom Footer Bar matching QuranReaderPanel.tsx
+        val footer = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(darkHeader)
+            setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10))
+        }
+        val prevBtn = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), dp(activity, 8))
+            background = roundBox(activity, darkBtn, 12, darkBorder, 1)
+            setOnClickListener { turnPage(-1) }
+            addView(VectorIconView(activity, "arrow_left", Color.WHITE, 2f), LinearLayout.LayoutParams(dp(activity, 15), dp(activity, 15)).apply { rightMargin = dp(activity, 5) })
+            addView(makeLabel(activity, "Prev Page", 12.5f, Color.WHITE, bold = true))
+        }.also { prevFooterBtn = it }
+
+        val centerPg = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(activity, 4), 0, 0)
-        }.also { pctTv = it }
-        footer.addView(pBar)
-        footer.addView(pTxt)
-        root.addView(footer)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val pgInputBox = makeLabel(activity, currentPage.toString(), 13.5f, Color.WHITE, bold = true, mono = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(activity, 12), dp(activity, 6), dp(activity, 12), dp(activity, 6))
+            background = roundBox(activity, darkBtn, 10, darkBorder, 1)
+            setOnClickListener { promptJumpPage() }
+        }.also { footerPageTv = it }
+        val pctLabel = makeLabel(activity, " / 604 (0%)", 12f, Color.parseColor("#94A3B8"), medium = true).also { footerPctTv = it }
+        centerPg.addView(pgInputBox)
+        centerPg.addView(pctLabel)
+
+        val nextBtn = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), dp(activity, 8))
+            background = roundBox(activity, darkBtn, 12, darkBorder, 1)
+            setOnClickListener { turnPage(1) }
+            addView(makeLabel(activity, "Next Page", 12.5f, Color.WHITE, bold = true))
+            addView(VectorIconView(activity, "arrow_right", Color.WHITE, 2f), LinearLayout.LayoutParams(dp(activity, 15), dp(activity, 15)).apply { leftMargin = dp(activity, 5) })
+        }.also { nextFooterBtn = it }
+
+        footer.addView(prevBtn)
+        footer.addView(centerPg)
+        footer.addView(nextBtn)
+        studioRoot.addView(footer)
 
         renderPage(currentPage)
-        return root
+        return studioRoot
+    }
+
+    private fun TextView.rightPaddingCompat(px: Int) {
+        setPadding(paddingLeft, paddingTop, px, paddingBottom)
     }
 
     private fun turnPage(delta: Int) = goToPage(currentPage + delta)
@@ -959,23 +1335,76 @@ class QuranReaderController(private val activity: Activity) {
         val juz = packed.optInt(0, 1)
         val runs = packed.optJSONArray(1) ?: JSONArray()
 
-        val colors = when (paperTheme) {
-            "sepia" -> listOf("#F4ECD8", "#D6C5A3", "#3B2B17", "#78350F", "#FDE68A")
-            "night" -> listOf("#111A2B", "#24334C", "#E2E8F0", "#5EEAD4", "#0F4C46")
-            else -> listOf("#FFFDF7", "#E6DFCE", "#1E293B", "#0D5F56", "#CCFBF1")
-        }
-        val bgCol = colors[0]
-        val strokeCol = colors[1]
-        val fgCol = colors[2]
-        val titleCol = colors[3]
-        val hlBg = colors[4]
+        // Theme color specs matching QuranReaderPanel.tsx lines 439-466
+        val cardFill: Int
+        val cardBorder: Int
+        val metaColor: Int
+        val metaBorder: Int
+        val bannerFill: Int
+        val bannerBorder: Int
+        val bannerText: Int
+        val bismColor: Int
+        val ayahColor: Int
+        val verseNumColor: Int
+        val stopBgColor: Int
 
-        mushafCard?.background = roundBox(activity, Color.parseColor(bgCol), 18, Color.parseColor(strokeCol), 1)
-        surahTitleTv?.setTextColor(Color.parseColor(titleCol))
-        juzTv?.setTextColor(Color.parseColor(titleCol))
-        pageNumArTv?.setTextColor(Color.parseColor(titleCol))
-        ayahTv?.setTextColor(Color.parseColor(fgCol))
-        ayahTv?.textSize = zoomSp
+        when (paperTheme) {
+            "sepia" -> {
+                cardFill = Color.parseColor("#F4ECD8")
+                cardBorder = Color.argb(95, 146, 64, 14)
+                metaColor = Color.parseColor("#451A03")
+                metaBorder = Color.argb(55, 146, 64, 14)
+                bannerFill = Color.parseColor("#EBDFC2")
+                bannerBorder = Color.argb(120, 180, 83, 9)
+                bannerText = Color.parseColor("#451A03")
+                bismColor = Color.parseColor("#042F2E")
+                ayahColor = Color.parseColor("#2B2118")
+                verseNumColor = Color.parseColor("#78350F")
+                stopBgColor = Color.argb(65, 16, 185, 129)
+            }
+            "night" -> {
+                cardFill = Color.parseColor("#0F172A")
+                cardBorder = Color.argb(150, 15, 118, 110)
+                metaColor = Color.parseColor("#FCD34D")
+                metaBorder = Color.parseColor("#334155")
+                bannerFill = Color.parseColor("#0B2E2B")
+                bannerBorder = Color.argb(150, 13, 148, 136)
+                bannerText = Color.parseColor("#FDE68A")
+                bismColor = Color.parseColor("#5EEAD4")
+                ayahColor = Color.parseColor("#FFFBEB")
+                verseNumColor = Color.parseColor("#FCD34D")
+                stopBgColor = Color.argb(90, 16, 185, 129)
+            }
+            else -> {
+                cardFill = Color.parseColor("#FFFDF7")
+                cardBorder = Color.argb(95, 217, 119, 6)
+                metaColor = Color.parseColor("#78350F")
+                metaBorder = Color.parseColor("#FDE68A")
+                bannerFill = Color.parseColor("#FFFBEB")
+                bannerBorder = Color.argb(130, 245, 158, 11)
+                bannerText = Color.parseColor("#451A03")
+                bismColor = Color.parseColor("#134E4A")
+                ayahColor = Color.parseColor("#0F172A")
+                verseNumColor = Color.parseColor("#92400E")
+                stopBgColor = Color.argb(52, 16, 185, 129)
+            }
+        }
+
+        // Update theme segmented tabs
+        for ((k, btn) in themeBtns) {
+            val active = (k == paperTheme)
+            btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#CBD5E1"))
+            btn.background = if (active) roundBox(activity, Color.parseColor("#0F766E"), 7) else null
+        }
+
+        zoomLabelTv?.text = ((zoomScale * 100f).roundToInt()).toString() + "%"
+        val ayahFontSp = 24f * zoomScale
+
+        mushafCard?.background = roundBox(activity, cardFill, 24, cardBorder, 3)
+        metaDividerView?.setBackgroundColor(metaBorder)
+        metaJuzTv?.setTextColor(metaColor)
+        metaSurahTv?.setTextColor(metaColor)
+        metaPageTv?.setTextColor(metaColor)
 
         val surahMap = HashMap<Int, JSONArray>()
         surahArray?.let { sa ->
@@ -990,31 +1419,51 @@ class QuranReaderController(private val activity: Activity) {
         val firstSurah = surahMap[firstSurahNum]
         val sArName = firstSurah?.optString(1, "") ?: ""
         val sEnName = firstSurah?.optString(2, "Surah " + firstSurahNum) ?: ""
-        surahTitleTv?.text = sArName + " (" + sEnName + ")"
-        juzTv?.text = "Juz " + juz
-        pageNumArTv?.text = toArabicNum(pageNum)
-        pageBadgeBtn?.text = "Page " + pageNum + " / 604"
+
+        surahTitleHeaderTv?.text = sEnName + " (" + sArName + ")"
+        subtitleHeaderTv?.text = "Offline · Page " + pageNum + "/604 · Juz " + juz + " · Tap ayah to place Stop Sign"
+        metaJuzTv?.text = "الجزء " + toArabicNum(juz)
+        metaSurahTv?.text = sArName
+        metaPageTv?.text = "صفحة " + toArabicNum(pageNum) + " (" + pageNum + ")"
+
+        val isBm = readBookmarks().contains(pageNum)
+        metaBmIcon?.setIcon(
+            if (isBm) "bookmark_filled" else "bookmark",
+            if (isBm) Color.parseColor("#F59E0B") else Color.argb(150, Color.red(metaColor), Color.green(metaColor), Color.blue(metaColor))
+        )
+
+        val pct = ((pageNum * 100f) / 604f).roundToInt()
         progressBar?.progress = pageNum
-        pctTv?.text = "Offline Built-in Mushaf · " + ((pageNum * 100) / 604) + "% read · Tap ayah = Stop Sign"
+        footerPageTv?.text = pageNum.toString()
+        footerPctTv?.text = " / 604 (" + pct + "%)"
+        prevFooterBtn?.alpha = if (pageNum <= 1) 0.45f else 1f
+        nextFooterBtn?.alpha = if (pageNum >= 604) 0.45f else 1f
 
         val stopSign = readStopSign()
-        if (stopSign != null && stopSign.first == pageNum) {
-            stopToggleBtn?.text = "✓ Stop Sign Here (Remove)"
-            stopToggleBtn?.setTextColor(Color.parseColor("#92400E"))
-            stopToggleBtn?.background = roundBox(activity, Color.parseColor("#FEF3C7"), 10, Color.parseColor("#F59E0B"), 1)
+        val stopHere = (stopSign != null && stopSign.first == pageNum)
+        if (stopHere) {
+            stopToolbarLabel?.text = "Stop Sign Set"
+            stopToolbarLabel?.setTextColor(Color.parseColor("#6EE7B7"))
+            stopToolbarIcon?.setIcon("bookmark_filled", Color.parseColor("#34D399"))
+            stopToolbarBtn?.background = roundBox(activity, Color.parseColor("#064E3B"), 10, Color.parseColor("#10B981"), 1)
         } else {
-            stopToggleBtn?.text = "Set Stop Sign Here (علامة التوقف)"
-            stopToggleBtn?.setTextColor(Color.parseColor("#0D5F56"))
-            stopToggleBtn?.background = roundBox(activity, Color.parseColor("#EEF7F5"), 10, Color.parseColor("#BFE3DC"), 1)
+            stopToolbarLabel?.text = "Stop Sign"
+            stopToolbarLabel?.setTextColor(Color.WHITE)
+            stopToolbarIcon?.setIcon("bookmark", Color.parseColor("#FBBF24"))
+            stopToolbarBtn?.background = roundBox(activity, Color.parseColor("#1E293B"), 10, Color.parseColor("#334155"), 1)
         }
         if (stopSign != null && stopSign.first != pageNum) {
             goStopBtn?.visibility = View.VISIBLE
-            goStopBtn?.text = "Stop Sign P." + stopSign.first
+            goStopLabel?.text = "Go p." + stopSign.first
         } else {
             goStopBtn?.visibility = View.GONE
         }
 
-        val ssb = SpannableStringBuilder()
+        // Render formatted Surah Banners, Bismillah, & Interactive Ayah Sections
+        val container = surahsContainer ?: return
+        container.removeAllViews()
+
+        val bismPrefix = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ "
         for (r in 0 until runs.length()) {
             val run = runs.optJSONArray(r) ?: continue
             val sNum = run.optInt(0, 1)
@@ -1023,21 +1472,51 @@ class QuranReaderController(private val activity: Activity) {
 
             if (startAyah == 1) {
                 val sr = surahMap[sNum]
-                if (sr != null) {
-                    ssb.append("\n﴿ ").append(sr.optString(1, "")).append(" ﴾\n")
-                    if (sNum != 1 && sNum != 9) {
-                        ssb.append("بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ\n")
+                val sBannerTitle = sr?.optString(1, "سورة " + sNum) ?: ("سورة " + sNum)
+                val bannerTv = makeLabel(activity, sBannerTitle, 19f, bannerText, bold = true).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(activity, 16), dp(activity, 9), dp(activity, 16), dp(activity, 9))
+                    background = roundBox(activity, bannerFill, 16, bannerBorder, 2)
+                }
+                container.addView(bannerTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(activity, 4)
+                    bottomMargin = dp(activity, 10)
+                })
+                if (sNum != 1 && sNum != 9) {
+                    val bismTv = makeLabel(activity, "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ", 21f, bismColor, bold = true).apply {
+                        gravity = Gravity.CENTER
+                        setPadding(0, 0, 0, dp(activity, 10))
                     }
+                    container.addView(bismTv)
                 }
             }
 
+            val ssb = SpannableStringBuilder()
             for (i in 0 until texts.length()) {
                 val aNum = startAyah + i
-                val verseText = texts.optString(i, "")
+                var verseText = texts.optString(i, "").trimStart('\uFEFF')
+                if (aNum == 1 && sNum != 1 && sNum != 9 && verseText.startsWith(bismPrefix)) {
+                    verseText = verseText.substring(bismPrefix.length)
+                }
                 val startSpan = ssb.length
                 val isStopped = stopSign != null && stopSign.first == pageNum && stopSign.second == sNum && stopSign.third == aNum
-                if (isStopped) ssb.append("🔖 ")
-                ssb.append(verseText).append(" ﴿").append(toArabicNum(aNum)).append("﴾ ")
+
+                ssb.append(verseText).append(" ")
+                val vStart = ssb.length
+                ssb.append("﴿").append(toArabicNum(aNum)).append("﴾")
+                val vEnd = ssb.length
+                ssb.setSpan(ForegroundColorSpan(verseNumColor), vStart, vEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                ssb.setSpan(StyleSpan(Typeface.BOLD), vStart, vEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+
+                if (isStopped) {
+                    val bStart = ssb.length
+                    ssb.append(" 🔖 توقف هنا ")
+                    val bEnd = ssb.length
+                    ssb.setSpan(BackgroundColorSpan(Color.parseColor("#047857")), bStart, bEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    ssb.setSpan(ForegroundColorSpan(Color.WHITE), bStart, bEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    ssb.setSpan(StyleSpan(Typeface.BOLD), bStart, bEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                ssb.append(" ")
                 val endSpan = ssb.length
 
                 ssb.setSpan(object : ClickableSpan() {
@@ -1050,61 +1529,94 @@ class QuranReaderController(private val activity: Activity) {
                 }, startSpan, endSpan, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
 
                 if (isStopped) {
-                    ssb.setSpan(BackgroundColorSpan(Color.parseColor(hlBg)), startSpan, endSpan, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    ssb.setSpan(ForegroundColorSpan(Color.parseColor(titleCol)), startSpan, endSpan, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    ssb.setSpan(BackgroundColorSpan(stopBgColor), startSpan, vEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             }
-            ssb.append("\n")
+
+            val aTv = TextView(activity).apply {
+                textDirection = View.TEXT_DIRECTION_RTL
+                gravity = Gravity.RIGHT
+                textSize = ayahFontSp
+                setTextColor(ayahColor)
+                setLineSpacing(dp(activity, 8).toFloat(), 1.55f)
+                movementMethod = LinkMovementMethod.getInstance()
+                highlightColor = Color.TRANSPARENT
+                text = ssb
+                setPadding(0, 0, 0, dp(activity, 12))
+            }
+            container.addView(aTv)
         }
-        ayahTv?.text = ssb
     }
 
     private fun openIndexDialog(palette: AppPalette) {
         ensureLoaded()
         var activeTab = "surahs"
+        val darkModalBg = Color.parseColor("#0F172A")
+        val darkRowBg = Color.parseColor("#1E293B")
+        val darkBorder = Color.parseColor("#334155")
+        val tealSolid = Color.parseColor("#0F766E")
+        val tealBright = Color.parseColor("#5EEAD4")
+
         val wrap = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(activity, 14), dp(activity, 10), dp(activity, 14), dp(activity, 10))
+            setPadding(dp(activity, 16), dp(activity, 14), dp(activity, 16), dp(activity, 14))
+            setBackgroundColor(darkModalBg)
         }
 
+        val mHdr = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(activity, 10))
+        }
+        val mCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        mCol.addView(makeLabel(activity, "Quran Index · فهرس القرآن الكريم", 16f, Color.WHITE, bold = true))
+        mCol.addView(makeLabel(activity, "114 Surahs · 30 Juz · Stop Reading Sign", 11.5f, Color.parseColor("#94A3B8")))
+        mHdr.addView(mCol)
+        wrap.addView(mHdr)
+
         val tabsRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-        val btnSurahs = Button(activity).apply { text = "114 Surahs"; isAllCaps = false; textSize = 12f }
-        val btnJuz = Button(activity).apply { text = "30 Juz"; isAllCaps = false; textSize = 12f }
-        val btnBm = Button(activity).apply { text = "Bookmarks"; isAllCaps = false; textSize = 12f }
-        tabsRow.addView(btnSurahs, LinearLayout.LayoutParams(0, dp(activity, 38), 1f).apply { rightMargin = dp(activity, 4) })
-        tabsRow.addView(btnJuz, LinearLayout.LayoutParams(0, dp(activity, 38), 1f).apply { rightMargin = dp(activity, 4) })
-        tabsRow.addView(btnBm, LinearLayout.LayoutParams(0, dp(activity, 38), 1f))
+        val btnSurahs = TextView(activity).apply { text = "Surahs (114)"; textSize = 12f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif", Typeface.BOLD); setPadding(0, dp(activity, 9), 0, dp(activity, 9)) }
+        val btnJuz = TextView(activity).apply { text = "Juz (30)"; textSize = 12f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif", Typeface.BOLD); setPadding(0, dp(activity, 9), 0, dp(activity, 9)) }
+        val btnBm = TextView(activity).apply { text = "Stop & Marks"; textSize = 12f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif", Typeface.BOLD); setPadding(0, dp(activity, 9), 0, dp(activity, 9)) }
+        tabsRow.addView(btnSurahs, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(activity, 6) })
+        tabsRow.addView(btnJuz, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(activity, 6) })
+        tabsRow.addView(btnBm, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         wrap.addView(tabsRow)
 
         val searchInput = EditText(activity).apply {
-            hint = "Search Surah name or number..."
-            textSize = 14f
-            setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8))
+            hint = "Search Surah name or #"
+            setHintTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), dp(activity, 8))
+            background = roundBox(activity, darkRowBg, 10, darkBorder, 1)
         }
         wrap.addView(searchInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(activity, 8)
-            bottomMargin = dp(activity, 8)
+            topMargin = dp(activity, 10)
+            bottomMargin = dp(activity, 10)
         })
 
         val listScroll = ScrollView(activity)
         val listBody = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         listScroll.addView(listBody)
-        wrap.addView(listScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 360)))
+        wrap.addView(listScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 370)))
 
         val dialog = AlertDialog.Builder(activity)
-            .setTitle("Quran Index & Stop Sign")
             .setView(wrap)
             .setNegativeButton("Close", null)
             .create()
 
         fun refreshIndex() {
             listBody.removeAllViews()
-            btnSurahs.setBackgroundColor(if (activeTab == "surahs") palette.teal else palette.cardAlt)
-            btnSurahs.setTextColor(if (activeTab == "surahs") Color.WHITE else palette.text)
-            btnJuz.setBackgroundColor(if (activeTab == "juz") palette.teal else palette.cardAlt)
-            btnJuz.setTextColor(if (activeTab == "juz") Color.WHITE else palette.text)
-            btnBm.setBackgroundColor(if (activeTab == "bm") palette.teal else palette.cardAlt)
-            btnBm.setTextColor(if (activeTab == "bm") Color.WHITE else palette.text)
+            btnSurahs.background = roundBox(activity, if (activeTab == "surahs") tealSolid else darkRowBg, 10)
+            btnSurahs.setTextColor(if (activeTab == "surahs") Color.WHITE else Color.parseColor("#CBD5E1"))
+            btnJuz.background = roundBox(activity, if (activeTab == "juz") tealSolid else darkRowBg, 10)
+            btnJuz.setTextColor(if (activeTab == "juz") Color.WHITE else Color.parseColor("#CBD5E1"))
+            btnBm.background = roundBox(activity, if (activeTab == "bm") tealSolid else darkRowBg, 10)
+            btnBm.setTextColor(if (activeTab == "bm") Color.WHITE else Color.parseColor("#CBD5E1"))
 
             searchInput.visibility = if (activeTab == "surahs") View.VISIBLE else View.GONE
 
@@ -1116,93 +1628,123 @@ class QuranReaderController(private val activity: Activity) {
                     val num = s.optInt(0)
                     val ar = s.optString(1)
                     val en = s.optString(2)
+                    val ac = s.optInt(3, 0)
                     val pg = s.optInt(5, 1)
                     if (q.isNotEmpty() && !num.toString().contains(q) && !ar.contains(q) && !en.lowercase(Locale.US).contains(q)) {
                         continue
                     }
-                    val row = Button(activity).apply {
-                        text = num.toString() + ". " + en + " — " + ar + "   (P." + pg + ")"
-                        isAllCaps = false
-                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                        textSize = 13f
-                        setTextColor(palette.text)
-                        setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), dp(activity, 8))
-                        background = roundBox(activity, palette.cardAlt, 10, palette.border, 1)
+                    val row = LinearLayout(activity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10))
+                        background = roundBox(activity, Color.parseColor("#162033"), 14, darkBorder, 1)
                         setOnClickListener {
                             goToPage(pg)
                             dialog.dismiss()
                         }
                     }
+                    val numSq = makeLabel(activity, num.toString(), 12f, tealBright, bold = true, mono = true).apply {
+                        gravity = Gravity.CENTER
+                        background = roundBox(activity, Color.parseColor("#0F172A"), 10, darkBorder, 1)
+                    }
+                    row.addView(numSq, LinearLayout.LayoutParams(dp(activity, 34), dp(activity, 34)).apply { rightMargin = dp(activity, 10) })
+                    val mid = LinearLayout(activity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+                    mid.addView(makeLabel(activity, en, 14f, Color.WHITE, bold = true))
+                    mid.addView(makeLabel(activity, ac.toString() + " Ayahs · Page " + pg, 11.5f, Color.parseColor("#94A3B8")))
+                    row.addView(mid)
+                    row.addView(makeLabel(activity, ar, 15.5f, Color.parseColor("#FDE68A"), bold = true))
                     listBody.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                         bottomMargin = dp(activity, 6)
                     })
                 }
             } else if (activeTab == "juz") {
                 val ja = juzArray ?: return
+                var gridRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
                 for (i in 0 until ja.length()) {
                     val j = ja.optJSONArray(i) ?: continue
                     val jNum = j.optInt(0)
                     val pg = j.optInt(1, 1)
-                    val row = Button(activity).apply {
-                        text = "Juz " + jNum + " (" + toArabicNum(jNum) + ")   —   Page " + pg
-                        isAllCaps = false
-                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                        textSize = 13.5f
-                        setTextColor(palette.text)
-                        setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10))
-                        background = roundBox(activity, palette.cardAlt, 10, palette.border, 1)
+                    val cell = LinearLayout(activity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(activity, 10), dp(activity, 10), dp(activity, 10), dp(activity, 10))
+                        background = roundBox(activity, Color.parseColor("#162033"), 14, darkBorder, 1)
                         setOnClickListener {
                             goToPage(pg)
                             dialog.dismiss()
                         }
+                        addView(makeLabel(activity, "Juz " + jNum, 12f, tealBright, bold = true))
+                        addView(makeLabel(activity, "الجزء " + toArabicNum(jNum), 13.5f, Color.parseColor("#FDE68A"), bold = true))
+                        addView(makeLabel(activity, "Page " + pg, 11f, Color.parseColor("#94A3B8")).apply {
+                            setPadding(0, dp(activity, 2), 0, 0)
+                        })
                     }
-                    listBody.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = dp(activity, 6)
+                    gridRow.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        setMargins(dp(activity, 3), 0, dp(activity, 3), dp(activity, 6))
                     })
+                    if ((i + 1) % 3 == 0 || i == ja.length() - 1) {
+                        listBody.addView(gridRow)
+                        gridRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+                    }
                 }
             } else {
                 val stop = readStopSign()
-                val stopInfo = makeLabel(
-                    activity,
-                    if (stop != null) "Stop Sign (علامة التوقف): Page " + stop.first + " (Surah " + stop.second + ":" + stop.third + ")" else "No Stop Sign saved yet (tap any ayah).",
-                    13f,
-                    palette.goldText,
-                    bold = true
-                ).apply {
-                    setPadding(dp(activity, 10), dp(activity, 10), dp(activity, 10), dp(activity, 10))
-                    background = roundBox(activity, palette.goldBg, 10, palette.goldBorder, 1)
+                val stopCard = LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12), dp(activity, 12))
+                    background = roundBox(activity, Color.parseColor("#063329"), 14, Color.parseColor("#059669"), 1)
+                    addView(makeLabel(activity, "STOP READING SIGN · علامة التوقف", 11f, Color.parseColor("#6EE7B7"), bold = true))
+                    addView(makeLabel(
+                        activity,
+                        if (stop != null) "Page " + stop.first + " · Surah " + stop.second + " · Ayah " + stop.third
+                        else "No Stop Sign saved yet (tap any verse on a page).",
+                        13.5f,
+                        Color.WHITE,
+                        bold = true
+                    ).apply { setPadding(0, dp(activity, 4), 0, dp(activity, 8)) })
                     if (stop != null) {
-                        setOnClickListener { goToPage(stop.first); dialog.dismiss() }
+                        addView(Button(activity).apply {
+                            text = "Resume Reading"
+                            isAllCaps = false
+                            textSize = 12.5f
+                            setTextColor(Color.WHITE)
+                            background = roundBox(activity, Color.parseColor("#047857"), 10)
+                            setOnClickListener { goToPage(stop.first); dialog.dismiss() }
+                        })
                     }
                 }
-                listBody.addView(stopInfo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(activity, 10)
+                listBody.addView(stopCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(activity, 12)
                 })
 
                 val bms = readBookmarks()
-                val toggleBmBtn = Button(activity).apply {
-                    text = if (bms.contains(currentPage)) "Remove Page " + currentPage + " Bookmark" else "+ Bookmark Current Page (" + currentPage + ")"
+                val bmAction = Button(activity).apply {
+                    text = if (bms.contains(currentPage)) "Remove Page " + currentPage + " Bookmark" else "+ Bookmark Page " + currentPage
                     isAllCaps = false
                     textSize = 13f
                     setTextColor(Color.WHITE)
-                    background = roundBox(activity, palette.teal, 10)
+                    background = roundBox(activity, tealSolid, 10)
                     setOnClickListener {
                         if (bms.contains(currentPage)) bms.remove(currentPage) else bms.add(currentPage)
                         saveBookmarks(bms)
                         refreshIndex()
+                        renderPage(currentPage)
                     }
                 }
-                listBody.addView(toggleBmBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 42)).apply {
+                listBody.addView(bmAction, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 42)).apply {
                     bottomMargin = dp(activity, 10)
                 })
 
                 for (pg in bms) {
                     val row = Button(activity).apply {
-                        text = "🔖 Bookmarked Page " + pg
+                        text = "Page " + pg
                         isAllCaps = false
                         gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                        setTextColor(palette.text)
-                        background = roundBox(activity, palette.cardAlt, 10, palette.border, 1)
+                        setTextColor(Color.WHITE)
+                        setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), dp(activity, 8))
+                        background = roundBox(activity, darkRowBg, 10, darkBorder, 1)
                         setOnClickListener { goToPage(pg); dialog.dismiss() }
                     }
                     listBody.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
