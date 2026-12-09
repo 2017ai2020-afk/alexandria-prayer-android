@@ -1,12 +1,11 @@
 package eg.alexandria.prayerlite
 
 import android.Manifest
-import android.animation.ObjectAnimator
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlarmManager
 import android.app.AlertDialog
+import android.app.Dialog
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -14,6 +13,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -37,8 +37,9 @@ import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewOutlineProvider
-import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.Window
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -69,8 +70,7 @@ class MainActivity : Activity(), SensorEventListener {
     private var darkMode = false
     private var activeSection = "schedule" // schedule | alarm | quran | qibla | calendar
     private var scheduleSubView = "today" // today | week
-    private var gearMenuOpen = false
-    private var splashShowing = true
+    private var activeBottomSheet: Dialog? = null
 
     private var pendingRingtoneSlot = "pre-prayer"
     private var playingPreviewKey: String? = null
@@ -100,12 +100,12 @@ class MainActivity : Activity(), SensorEventListener {
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var rootScaffold: LinearLayout
-    private lateinit var gearMenuOverlay: FrameLayout
-    private var splashOverlay: LinearLayout? = null
     private lateinit var contentScroll: ScrollView
     private lateinit var contentContainer: LinearLayout
     private lateinit var quranHost: FrameLayout
     private lateinit var bottomNavBar: LinearLayout
+    private var splashOverlay: LinearLayout? = null
+    private var splashShowing = true
 
     // Live Schedule dynamic view references updated every 1s
     private var heroDateMetaTv: TextView? = null
@@ -162,15 +162,8 @@ class MainActivity : Activity(), SensorEventListener {
         rootScaffold = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        gearMenuOverlay = FrameLayout(this).apply {
-            visibility = View.GONE
-        }
 
         rootFrame.addView(rootScaffold, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        ))
-        rootFrame.addView(gearMenuOverlay, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
@@ -186,19 +179,8 @@ class MainActivity : Activity(), SensorEventListener {
         rebuildAllUi()
 
         mainHandler.postDelayed({
-            val sView = splashOverlay
-            if (sView != null && splashShowing) {
-                sView.animate()
-                    .alpha(0f)
-                    .setDuration(450L)
-                    .withEndAction {
-                        splashShowing = false
-                        sView.visibility = View.GONE
-                        updateStatusBarStyle()
-                    }
-                    .start()
-            }
-        }, 2300L)
+            dismissStartupSplash()
+        }, 3000L)
 
         thread(start = true) {
             runCatching {
@@ -222,53 +204,115 @@ class MainActivity : Activity(), SensorEventListener {
     }
 
     private fun buildStartupSplashView(): LinearLayout {
-        val splash = LinearLayout(this).apply {
+        val emerald = Color.parseColor("#0D5F56")
+        val overlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#0D5F56"))
+            setBackgroundColor(emerald)
             setPadding(dp(this@MainActivity, 24), dp(this@MainActivity, 24), dp(this@MainActivity, 24), dp(this@MainActivity, 24))
             isClickable = true
+            isFocusable = true
         }
-        val badge = LinearLayout(this).apply {
+
+        val logoCard = LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            background = roundBox(this@MainActivity, Color.argb(28, 255, 255, 255), 24, Color.argb(78, 255, 255, 255), 1)
+            alpha = 0f
+            scaleX = 0.92f
+            scaleY = 0.92f
+            background = roundBox(
+                this@MainActivity,
+                Color.argb(26, 255, 255, 255),
+                36,
+                Color.argb(72, 255, 255, 255),
+                1
+            )
             elevation = dpf(this@MainActivity, 10f)
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_launcher)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                clipToOutline = true
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, dpf(this@MainActivity, 26f))
+                    }
+                }
+            }, LinearLayout.LayoutParams(dp(this@MainActivity, 132), dp(this@MainActivity, 132)))
         }
-        val icon = ImageView(this).apply {
-            setImageResource(R.drawable.ic_launcher)
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            clipToOutline = true
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height, dpf(this@MainActivity, 16f))
+        overlay.addView(logoCard, LinearLayout.LayoutParams(dp(this@MainActivity, 168), dp(this@MainActivity, 168)).apply {
+            bottomMargin = dp(this@MainActivity, 28)
+        })
+
+        val titleTv = TextView(this).apply {
+            text = "Prayer Times"
+            textSize = 40f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            letterSpacing = -0.02f
+            gravity = Gravity.CENTER
+            alpha = 0f
+            translationY = dpf(this@MainActivity, 8f)
+        }
+        overlay.addView(titleTv)
+
+        val taglineTv = TextView(this).apply {
+            text = ""
+            textSize = 22f
+            setTextColor(Color.parseColor("#FDE68A"))
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            letterSpacing = 0.08f
+            gravity = Gravity.CENTER
+            minimumHeight = dp(this@MainActivity, 36)
+            setPadding(0, dp(this@MainActivity, 12), 0, 0)
+        }
+        overlay.addView(taglineTv)
+
+        overlay.post {
+            logoCard.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(950L).start()
+        }
+        mainHandler.postDelayed({
+            if (splashShowing) {
+                titleTv.animate().alpha(1f).translationY(0f).setDuration(700L).start()
+            }
+        }, 700L)
+
+        val fullTagline = "Get ready to pray"
+        var typedIdx = 0
+        val typeNext = object : Runnable {
+            override fun run() {
+                if (!splashShowing) return
+                if (typedIdx < fullTagline.length) {
+                    typedIdx += 1
+                    taglineTv.text = fullTagline.substring(0, typedIdx)
+                    mainHandler.postDelayed(this, 50L)
                 }
             }
         }
-        badge.addView(icon, LinearLayout.LayoutParams(dp(this@MainActivity, 64), dp(this@MainActivity, 64)))
-        splash.addView(badge, LinearLayout.LayoutParams(dp(this@MainActivity, 96), dp(this@MainActivity, 96)).apply {
-            bottomMargin = dp(this@MainActivity, 18)
-        })
+        mainHandler.postDelayed(typeNext, 1450L)
 
-        ObjectAnimator.ofFloat(badge, "translationY", 0f, -dpf(this@MainActivity, 9f), 0f).apply {
-            duration = 950L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = AccelerateDecelerateInterpolator()
-            start()
+        return overlay
+    }
+
+    private fun dismissStartupSplash() {
+        val overlay = splashOverlay ?: run {
+            splashShowing = false
+            updateStatusBarStyle()
+            return
         }
-
-        splash.addView(makeLabel(this, "Prayer Times", 36f, Color.WHITE, bold = true).apply {
-            gravity = Gravity.CENTER
-        })
-        splash.addView(makeLabel(this, "GET READY TO PRAY", 13.5f, Color.parseColor("#FDE68A"), bold = true).apply {
-            gravity = Gravity.CENTER
-            letterSpacing = 0.22f
-            setPadding(0, dp(this@MainActivity, 8), 0, 0)
-        })
-        return splash
+        overlay.animate()
+            .alpha(0f)
+            .setDuration(450L)
+            .withEndAction {
+                splashShowing = false
+                splashOverlay = null
+                rootFrame.removeView(overlay)
+                updateStatusBarStyle()
+            }
+            .start()
     }
 
     @Suppress("DEPRECATION")
     private fun updateStatusBarStyle() {
+        val pal = appPalette(darkMode)
         val decor = window.decorView
         when {
             splashShowing -> {
@@ -280,11 +324,11 @@ class MainActivity : Activity(), SensorEventListener {
                 decor.systemUiVisibility = decor.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
             }
             darkMode -> {
-                window.statusBarColor = Color.parseColor("#0F172A")
+                window.statusBarColor = pal.card
                 decor.systemUiVisibility = decor.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
             }
             else -> {
-                window.statusBarColor = Color.WHITE
+                window.statusBarColor = pal.card
                 decor.systemUiVisibility = decor.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
             }
         }
@@ -302,7 +346,7 @@ class MainActivity : Activity(), SensorEventListener {
             if (locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) {
                 startSingleGpsFix(waitingCity)
             } else {
-                showQiblaError("GPS remained disabled. Enable GPS to lock the Qibla angle.")
+                showQiblaError("GPS off. Turn GPS on to set Qibla.")
             }
         }
     }
@@ -320,54 +364,139 @@ class MainActivity : Activity(), SensorEventListener {
             TonePreviewPlayer.stop()
             playingPreviewKey = null
         }
-        gearMenuOpen = false
-        gearMenuOverlay.visibility = View.GONE
+        activeBottomSheet?.dismiss()
+        activeBottomSheet = null
         activeSection = target
         qiblaCompassWanted = (target == "qibla")
         if (qiblaCompassWanted) startCompassSensors() else stopCompassSensors()
         rebuildAllUi()
     }
 
-    private fun toggleGearMenu() {
-        gearMenuOpen = !gearMenuOpen
-        if (!gearMenuOpen) {
-            gearMenuOverlay.visibility = View.GONE
-            return
-        }
+    private fun showInfoSheet(title: String, bodyText: String) {
+        activeBottomSheet?.dismiss()
         val pal = appPalette(darkMode)
-        gearMenuOverlay.removeAllViews()
-        gearMenuOverlay.setOnClickListener {
-            gearMenuOpen = false
-            gearMenuOverlay.visibility = View.GONE
-        }
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
 
-        val menuCard = LinearLayout(this).apply {
+        val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(this@MainActivity, 6), 0, dp(this@MainActivity, 6))
+            setPadding(dp(this@MainActivity, 18), dp(this@MainActivity, 12), dp(this@MainActivity, 18), dp(this@MainActivity, 20))
             background = roundBox(this@MainActivity, pal.card, 16, pal.border, 1)
-            elevation = dpf(this@MainActivity, 12f)
-            isClickable = true
         }
-        val menuItem = makeLabel(this, "Alarm & Tone", 14f, pal.text, medium = true).apply {
-            setPadding(dp(this@MainActivity, 16), dp(this@MainActivity, 12), dp(this@MainActivity, 16), dp(this@MainActivity, 12))
-            setOnClickListener {
-                gearMenuOpen = false
-                gearMenuOverlay.visibility = View.GONE
-                switchSection("alarm")
-            }
+        val handle = View(this).apply {
+            background = roundBox(this@MainActivity, pal.border, 4)
         }
-        menuCard.addView(menuItem)
-
-        gearMenuOverlay.addView(menuCard, FrameLayout.LayoutParams(
-            dp(this@MainActivity, 192),
-            FrameLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            topMargin = dp(this@MainActivity, 64)
-            rightMargin = dp(this@MainActivity, 14)
+        sheet.addView(handle, LinearLayout.LayoutParams(dp(this@MainActivity, 38), dp(this@MainActivity, 4)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(this@MainActivity, 14)
         })
-        gearMenuOverlay.visibility = View.VISIBLE
+        sheet.addView(makeLabel(this, title, 18f, pal.text, bold = true))
+        sheet.addView(makeLabel(this, bodyText, 16f, pal.subText).apply {
+            setLineSpacing(0f, 1.25f)
+            setPadding(0, dp(this@MainActivity, 8), 0, dp(this@MainActivity, 16))
+        })
+
+        val closeBtn = makeLabel(this, "Got it", 16f, Color.WHITE, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = roundBox(this@MainActivity, pal.teal, 12)
+            setOnClickListener { dialog.dismiss() }
+        }
+        sheet.addView(closeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(this@MainActivity, 46)))
+
+        dialog.setContentView(sheet)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.BOTTOM)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        activeBottomSheet = dialog
+        dialog.show()
     }
+
+    private fun openQuickMenuSheet() {
+        activeBottomSheet?.dismiss()
+        val pal = appPalette(darkMode)
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(this@MainActivity, 16), dp(this@MainActivity, 12), dp(this@MainActivity, 16), dp(this@MainActivity, 18))
+            background = roundBox(this@MainActivity, pal.card, 16, pal.border, 1)
+        }
+        val handle = View(this).apply {
+            background = roundBox(this@MainActivity, pal.border, 4)
+        }
+        sheet.addView(handle, LinearLayout.LayoutParams(dp(this@MainActivity, 38), dp(this@MainActivity, 4)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(this@MainActivity, 12)
+        })
+        sheet.addView(makeLabel(this, "Options", 18f, pal.text, bold = true).apply {
+            setPadding(dp(this@MainActivity, 4), 0, 0, dp(this@MainActivity, 10))
+        })
+
+        fun addSheetOption(iconName: String, title: String, subtitle: String, onClick: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12))
+                background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
+                setOnClickListener {
+                    dialog.dismiss()
+                    onClick()
+                }
+            }
+            val iconBox = LinearLayout(this).apply {
+                gravity = Gravity.CENTER
+                background = roundBox(this@MainActivity, pal.tealSoft, 10, pal.tealBorder, 1)
+                addView(VectorIconView(this@MainActivity, iconName, pal.tealText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 18), dp(this@MainActivity, 18)))
+            }
+            row.addView(iconBox, LinearLayout.LayoutParams(dp(this@MainActivity, 38), dp(this@MainActivity, 38)).apply {
+                rightMargin = dp(this@MainActivity, 12)
+            })
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            col.addView(makeLabel(this, title, 16f, pal.text, bold = true))
+            col.addView(makeLabel(this, subtitle, 15f, pal.mutedText))
+            row.addView(col)
+            row.addView(VectorIconView(this, "chevron_right", pal.mutedText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 18), dp(this@MainActivity, 18)))
+            sheet.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(this@MainActivity, 8)
+            })
+        }
+
+        addSheetOption("bell", "Alarm & Tone", "Timing, stop code, chimes") {
+            switchSection("alarm")
+        }
+        addSheetOption("calendar", "Holidays", "Public dates & Hijri calendar") {
+            switchSection("calendar")
+        }
+        addSheetOption("refresh", "Sync Clock", "Update exact internet time") {
+            syncTimeManually()
+        }
+
+        dialog.setContentView(sheet)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.BOTTOM)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        activeBottomSheet = dialog
+        dialog.show()
+    }
+
+    private fun makeHelpBtn(pal: AppPalette, title: String, detail: String): LinearLayout =
+        LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = roundBox(this@MainActivity, pal.cardAlt, 10, pal.border, 1)
+            setOnClickListener { showInfoSheet(title, detail) }
+            addView(
+                VectorIconView(this@MainActivity, "help", pal.mutedText, 1.9f),
+                LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16))
+            )
+        }
 
     private fun rebuildAllUi() {
         val pal = appPalette(darkMode)
@@ -377,50 +506,49 @@ class MainActivity : Activity(), SensorEventListener {
 
         val isQuran = (activeSection == "quran")
 
-        // Sticky White / Dark Top Header Bar matching App.tsx lines 977-1045
+        // Header with 48dp Rounded Mosque Logo + Stacked Bold Title matching Web Display Font
         if (!isQuran) {
             val topBar = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(this@MainActivity, 14), dp(this@MainActivity, 10), dp(this@MainActivity, 14), dp(this@MainActivity, 10))
+                setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 8), dp(this@MainActivity, 12), dp(this@MainActivity, 8))
                 setBackgroundColor(pal.card)
             }
 
-            // Left: 44dp rounded-2xl bordered box with Moon icon only (no text)
-            val moonBox = LinearLayout(this).apply {
+            // Left: Day View -> Sun icon | Night Mode -> Moon icon
+            val themeBtn = LinearLayout(this).apply {
                 gravity = Gravity.CENTER
-                background = roundBox(this@MainActivity, pal.card, 16, pal.border, 1)
+                background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
                 setOnClickListener {
                     darkMode = !darkMode
                     getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
                         .edit().putBoolean("dark_mode", darkMode).apply()
                     rebuildAllUi()
                 }
-                addView(VectorIconView(
-                    this@MainActivity,
-                    "moon",
-                    if (darkMode) Color.parseColor("#FCD34D") else pal.tealText,
-                    1.9f,
-                    if (darkMode) Color.argb(65, 252, 211, 77) else 0
-                ), LinearLayout.LayoutParams(dp(this@MainActivity, 20), dp(this@MainActivity, 20)))
+                addView(
+                    VectorIconView(
+                        this@MainActivity,
+                        if (darkMode) "moon" else "sun",
+                        if (darkMode) Color.parseColor("#FCD34D") else Color.parseColor("#D97706"),
+                        2.0f,
+                        if (darkMode) Color.argb(65, 252, 211, 77) else Color.argb(45, 217, 119, 6)
+                    ),
+                    LinearLayout.LayoutParams(dp(this@MainActivity, 20), dp(this@MainActivity, 20))
+                )
             }
-            topBar.addView(moonBox, LinearLayout.LayoutParams(dp(this@MainActivity, 44), dp(this@MainActivity, 44)))
+            topBar.addView(themeBtn, LinearLayout.LayoutParams(dp(this@MainActivity, 40), dp(this@MainActivity, 40)))
 
-            // Center: Larger Mosque Logo + "Prayer Times" side-by-side & "GET READY TO PRAY" underneath
-            val brandCol = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
+            // Center: 48dp Rounded Mosque Logo + Stacked "Prayer Times" & "Get ready to pray" equal to logo height
+            val brandWrap = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener { switchSection("schedule") }
             }
-            val logoRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-            }
             val logoWrap = LinearLayout(this).apply {
                 gravity = Gravity.CENTER
                 background = roundBox(this@MainActivity, Color.parseColor("#0D5F56"), 14, pal.tealBorder, 1)
-                elevation = dpf(this@MainActivity, 1f)
+                elevation = dpf(this@MainActivity, 2f)
                 addView(ImageView(this@MainActivity).apply {
                     setImageResource(R.drawable.ic_launcher)
                     scaleType = ImageView.ScaleType.CENTER_CROP
@@ -430,43 +558,63 @@ class MainActivity : Activity(), SensorEventListener {
                             outline.setRoundRect(0, 0, view.width, view.height, dpf(this@MainActivity, 13f))
                         }
                     }
-                }, LinearLayout.LayoutParams(dp(this@MainActivity, 44), dp(this@MainActivity, 44)))
+                }, LinearLayout.LayoutParams(dp(this@MainActivity, 48), dp(this@MainActivity, 48)))
             }
-            logoRow.addView(logoWrap, LinearLayout.LayoutParams(dp(this@MainActivity, 46), dp(this@MainActivity, 46)).apply {
-                rightMargin = dp(this@MainActivity, 10)
+            brandWrap.addView(logoWrap, LinearLayout.LayoutParams(dp(this@MainActivity, 48), dp(this@MainActivity, 48)).apply {
+                rightMargin = dp(this@MainActivity, 12)
             })
-            logoRow.addView(makeLabel(this, "Prayer Times", 22f, pal.text, bold = true))
-            brandCol.addView(logoRow)
-            brandCol.addView(makeLabel(this, "GET READY TO PRAY", 10.5f, pal.tealText, bold = true).apply {
-                gravity = Gravity.CENTER
-                letterSpacing = 0.17f
+
+            val textStack = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(this@MainActivity, 48)
+            }
+            textStack.addView(TextView(this).apply {
+                text = "Prayer Times"
+                textSize = 21f
+                setTextColor(pal.text)
+                typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                letterSpacing = -0.02f
+                includeFontPadding = false
+                setLineSpacing(0f, 1.0f)
+            })
+            textStack.addView(TextView(this).apply {
+                text = "Get ready to pray"
+                isAllCaps = true
+                textSize = 11f
+                setTextColor(pal.tealText)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                letterSpacing = 0.12f
+                includeFontPadding = false
+                setLineSpacing(0f, 1.0f)
                 setPadding(0, dp(this@MainActivity, 4), 0, 0)
             })
-            topBar.addView(brandCol)
+            brandWrap.addView(textStack)
+            topBar.addView(brandWrap)
 
-            // Right: 44dp rounded-2xl bordered box with Settings Gear Icon -> Dropdown ("Alarm & Tone")
+            // Right: Settings Gear Icon -> Bottom Sheet Menu ("Alarm & Tone", "Holidays", "Sync Clock")
             val gearBox = LinearLayout(this).apply {
                 gravity = Gravity.CENTER
                 background = roundBox(
                     this@MainActivity,
-                    if (activeSection == "alarm") pal.tealSoft else pal.card,
-                    16,
-                    if (activeSection == "alarm") pal.tealBorder else pal.border,
+                    if (activeSection == "alarm" || activeSection == "calendar") pal.tealSoft else pal.cardAlt,
+                    12,
+                    if (activeSection == "alarm" || activeSection == "calendar") pal.tealBorder else pal.border,
                     1
                 )
-                setOnClickListener { toggleGearMenu() }
+                setOnClickListener { openQuickMenuSheet() }
                 addView(
                     VectorIconView(this@MainActivity, "settings", pal.tealText, 1.9f),
                     LinearLayout.LayoutParams(dp(this@MainActivity, 20), dp(this@MainActivity, 20))
                 )
             }
-            topBar.addView(gearBox, LinearLayout.LayoutParams(dp(this@MainActivity, 44), dp(this@MainActivity, 44)))
+            topBar.addView(gearBox, LinearLayout.LayoutParams(dp(this@MainActivity, 40), dp(this@MainActivity, 40)))
 
-            rootScaffold.addView(topBar)
+            rootScaffold.addView(topBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(this@MainActivity, 64)))
             rootScaffold.addView(dividerLine(this, pal.border))
         }
 
-        // Body Containers
+        // Scrollable Body Containers
         contentContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -481,23 +629,22 @@ class MainActivity : Activity(), SensorEventListener {
 
         rootScaffold.addView(contentScroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
-            if (isQuran) 0 else 0,
+            0,
             if (isQuran) 0f else 1f
         ))
         rootScaffold.addView(quranHost, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
-            if (isQuran) 0 else 0,
+            0,
             if (isQuran) 1f else 0f
         ))
 
-        // Clean Flat 3-Tab Bottom Bar matching App.tsx lines 1294-1340
+        // Clean Flat 56dp 3-Tab Bottom Navigation Bar
         if (!isQuran) {
             rootScaffold.addView(dividerLine(this, pal.border))
             bottomNavBar = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setBackgroundColor(pal.navBg)
-                elevation = dpf(this@MainActivity, 8f)
             }
             val tabs = listOf(
                 Triple("schedule", "Schedule", "calendar"),
@@ -515,12 +662,13 @@ class MainActivity : Activity(), SensorEventListener {
                         VectorIconView(this@MainActivity, iconName, tint, 2.0f),
                         LinearLayout.LayoutParams(dp(this@MainActivity, 20), dp(this@MainActivity, 20))
                     )
-                    addView(makeLabel(this@MainActivity, label, 11.5f, tint, medium = !active, bold = active).apply {
+                    addView(makeLabel(this@MainActivity, label, 12f, tint, medium = !active, bold = active).apply {
                         gravity = Gravity.CENTER
+                        includeFontPadding = false
                         setPadding(0, dp(this@MainActivity, 3), 0, 0)
                     })
                 }
-                bottomNavBar.addView(item, LinearLayout.LayoutParams(0, dp(this@MainActivity, 60), 1f))
+                bottomNavBar.addView(item, LinearLayout.LayoutParams(0, dp(this@MainActivity, 56), 1f))
             }
             rootScaffold.addView(bottomNavBar)
         }
@@ -575,7 +723,7 @@ class MainActivity : Activity(), SensorEventListener {
     private fun buildScheduleUi(pal: AppPalette) {
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(this@MainActivity, 14), dp(this@MainActivity, 14), dp(this@MainActivity, 14), dp(this@MainActivity, 22))
+            setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 14))
         }
 
         val nowMs = SntpSync.exactInternetNowMs(this)
@@ -585,212 +733,214 @@ class MainActivity : Activity(), SensorEventListener {
         val isDefaultPlace = place.lowercase(Locale.US).contains("alexandria")
 
         // ============================================================
-        // CARD 1: CountdownHero (matching CountdownHero.tsx 1:1)
+        // CARD 1: Countdown & Internet Clock (14dp corners, 12dp pad)
         // ============================================================
         val heroCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(this@MainActivity, 18), dp(this@MainActivity, 18), dp(this@MainActivity, 18), dp(this@MainActivity, 18))
-            background = roundBox(this@MainActivity, pal.card, 24, pal.border, 1)
+            setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12))
+            background = roundBox(this@MainActivity, pal.card, 14, pal.border, 1)
         }
 
-        // Top Row: City · Date · Calendar Chip  |  Sync Internet Time
+        // Top Row: City · Short Date | Calendar icon | Sync chip
         val heroTopRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val dateShortFmt = SimpleDateFormat("EEE, MMM d, yyyy", Locale.US).apply { timeZone = tz }
-        val metaLeft = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                rightMargin = dp(this@MainActivity, 8)
-            }
-        }
+        val dateShortFmt = SimpleDateFormat("EEE, MMM d", Locale.US).apply { timeZone = tz }
+        val shortPlace = place.substringBefore(",").trim().ifEmpty { place }
         val dmTv = makeLabel(
             this,
-            place + " · " + dateShortFmt.format(Date(nowMs)),
-            13f,
+            shortPlace + " · " + dateShortFmt.format(Date(nowMs)),
+            16f,
             pal.text,
             medium = true
-        ).also { heroDateMetaTv = it }
-        metaLeft.addView(dmTv)
+        ).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = dp(this@MainActivity, 6)
+            }
+        }.also { heroDateMetaTv = it }
+        heroTopRow.addView(dmTv)
 
-        val calRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(this@MainActivity, 6), 0, 0)
-        }
-        val calChip = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(this@MainActivity, 9), dp(this@MainActivity, 5), dp(this@MainActivity, 10), dp(this@MainActivity, 5))
-            background = roundBox(this@MainActivity, pal.tealSoft, 8, pal.tealBorder, 1)
+        val calBtn = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = roundBox(this@MainActivity, pal.tealSoft, 10, pal.tealBorder, 1)
             setOnClickListener { switchSection("calendar") }
             addView(
                 VectorIconView(this@MainActivity, "calendar", pal.tealText, 2f),
-                LinearLayout.LayoutParams(dp(this@MainActivity, 14), dp(this@MainActivity, 14)).apply {
-                    rightMargin = dp(this@MainActivity, 5)
-                }
+                LinearLayout.LayoutParams(dp(this@MainActivity, 18), dp(this@MainActivity, 18))
             )
-            addView(makeLabel(this@MainActivity, "Calendar", 12f, pal.tealHeading, bold = true))
         }
-        calRow.addView(calChip)
-        metaLeft.addView(calRow)
-        heroTopRow.addView(metaLeft)
+        heroTopRow.addView(calBtn, LinearLayout.LayoutParams(dp(this@MainActivity, 38), dp(this@MainActivity, 38)).apply {
+            rightMargin = dp(this@MainActivity, 6)
+        })
 
         val syncBtn = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 9), dp(this@MainActivity, 12), dp(this@MainActivity, 9))
-            background = roundBox(this@MainActivity, pal.card, 12, pal.border, 1)
+            setPadding(dp(this@MainActivity, 10), 0, dp(this@MainActivity, 10), 0)
+            background = roundBox(this@MainActivity, pal.cardAlt, 10, pal.border, 1)
             setOnClickListener { syncTimeManually() }
             addView(
-                VectorIconView(this@MainActivity, "refresh", pal.text, 2f),
+                VectorIconView(this@MainActivity, "refresh", pal.tealText, 2f),
                 LinearLayout.LayoutParams(dp(this@MainActivity, 15), dp(this@MainActivity, 15)).apply {
-                    rightMargin = dp(this@MainActivity, 6)
+                    rightMargin = dp(this@MainActivity, 5)
                 }
             )
-            addView(makeLabel(this@MainActivity, "Sync Internet Time", 12.5f, pal.text, bold = true))
+            addView(makeLabel(this@MainActivity, "Sync", 15f, pal.text, medium = true))
         }
-        heroTopRow.addView(syncBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 40)))
+        heroTopRow.addView(syncBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 38)))
         heroCard.addView(heroTopRow)
 
-        // Inset Search Container (#F7F8F6 light / #091124 dark, rounded-2xl 16dp)
+        // Compact Place Search Row
         val searchBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10))
-            background = roundBox(this@MainActivity, pal.cardAlt, 16, pal.border, 1)
+            setPadding(dp(this@MainActivity, 8), dp(this@MainActivity, 8), dp(this@MainActivity, 8), dp(this@MainActivity, 8))
+            background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
+        }
+        val inputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
         val inputShell = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 4), dp(this@MainActivity, 10), dp(this@MainActivity, 4))
-            background = roundBox(this@MainActivity, pal.card, 12, pal.border, 1)
+            setPadding(dp(this@MainActivity, 10), 0, dp(this@MainActivity, 8), 0)
+            background = roundBox(this@MainActivity, pal.card, 10, pal.border, 1)
+            layoutParams = LinearLayout.LayoutParams(0, dp(this@MainActivity, 44), 1f).apply {
+                rightMargin = dp(this@MainActivity, 6)
+            }
             addView(
                 VectorIconView(this@MainActivity, "mappin", pal.tealText, 2f),
                 LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply {
-                    rightMargin = dp(this@MainActivity, 8)
+                    rightMargin = dp(this@MainActivity, 6)
                 }
             )
         }
         val placeInput = EditText(this).apply {
-            hint = "Enter city or place (e.g. Cairo, Mecca, London)"
+            hint = "City or place"
             setText(place)
-            textSize = 14.5f
+            textSize = 16f
             setTextColor(pal.text)
             setHintTextColor(pal.mutedText)
             setBackgroundColor(Color.TRANSPARENT)
             setSingleLine(true)
-            layoutParams = LinearLayout.LayoutParams(0, dp(this@MainActivity, 38), 1f)
+            layoutParams = LinearLayout.LayoutParams(0, dp(this@MainActivity, 42), 1f)
         }
         inputShell.addView(placeInput)
-        searchBox.addView(inputShell)
+        inputRow.addView(inputShell)
 
-        val actionSearchRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(this@MainActivity, 8), 0, 0)
-        }
         val getTimesBtn = Button(this).apply {
             text = "Get Times"
             isAllCaps = false
-            textSize = 13.5f
-            setTypeface(Typeface.create("sans-serif", Typeface.BOLD))
+            textSize = 15f
+            setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD))
             setTextColor(Color.WHITE)
-            setPadding(dp(this@MainActivity, 16), 0, dp(this@MainActivity, 16), 0)
-            background = roundBox(this@MainActivity, pal.teal, 12)
+            setPadding(dp(this@MainActivity, 12), 0, dp(this@MainActivity, 12), 0)
+            background = roundBox(this@MainActivity, pal.teal, 10)
             setOnClickListener {
                 val query = placeInput.text.toString().trim().ifEmpty { "Alexandria, Egypt" }
                 isEnabled = false
-                text = "Fetching..."
+                text = "Loading..."
                 syncFromPlaceInput(query)
             }
         }
-        actionSearchRow.addView(getTimesBtn, LinearLayout.LayoutParams(
-            if (isDefaultPlace) LinearLayout.LayoutParams.MATCH_PARENT else 0,
-            dp(this@MainActivity, 44),
-            if (isDefaultPlace) 0f else 1f
-        ))
+        inputRow.addView(getTimesBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 44)))
 
         if (!isDefaultPlace) {
             val resetBtn = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                setPadding(dp(this@MainActivity, 14), 0, dp(this@MainActivity, 14), 0)
-                background = roundBox(this@MainActivity, pal.card, 12, pal.border, 1)
+                background = roundBox(this@MainActivity, pal.card, 10, pal.border, 1)
                 setOnClickListener {
                     placeInput.setText("Alexandria, Egypt")
                     syncFromPlaceInput("Alexandria, Egypt")
                 }
                 addView(
                     VectorIconView(this@MainActivity, "rotate_ccw", pal.text, 2f),
-                    LinearLayout.LayoutParams(dp(this@MainActivity, 14), dp(this@MainActivity, 14)).apply {
-                        rightMargin = dp(this@MainActivity, 6)
-                    }
+                    LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16))
                 )
-                addView(makeLabel(this@MainActivity, "Alexandria", 13f, pal.text, bold = true))
             }
-            actionSearchRow.addView(resetBtn, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                dp(this@MainActivity, 44)
-            ).apply { leftMargin = dp(this@MainActivity, 8) })
+            inputRow.addView(resetBtn, LinearLayout.LayoutParams(dp(this@MainActivity, 42), dp(this@MainActivity, 44)).apply {
+                leftMargin = dp(this@MainActivity, 6)
+            })
         }
-        searchBox.addView(actionSearchRow)
+        searchBox.addView(inputRow)
         heroCard.addView(searchBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(this@MainActivity, 14)
+            topMargin = dp(this@MainActivity, 10)
         })
 
-        // Exact Internet Clock Display
-        heroCard.addView(makeLabel(
+        // Exact Internet Clock Header + ? Info Button
+        val clockHdrRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(this@MainActivity, 12), 0, dp(this@MainActivity, 2))
+        }
+        clockHdrRow.addView(makeLabel(
             this,
-            "Exact Internet Clock (" + place + " · " + tzId + ")",
-            13f,
+            "Internet Clock",
+            16f,
             pal.tealText,
-            bold = true
+            medium = true
         ).apply {
-            setPadding(0, dp(this@MainActivity, 16), 0, dp(this@MainActivity, 4))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
+        clockHdrRow.addView(
+            makeHelpBtn(pal, "Internet Clock", buildSyncMetaLabel() + " (" + tzId + ")"),
+            LinearLayout.LayoutParams(dp(this@MainActivity, 28), dp(this@MainActivity, 28))
+        )
+        heroCard.addView(clockHdrRow)
 
         val timeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.BOTTOM
         }
-        val cdv = makeLabel(this, "--:--:--", 38f, pal.text, bold = true, mono = true).apply {
+        val cdv = makeLabel(this, "--:--:--", 34f, pal.text, bold = true, mono = true).apply {
+            includeFontPadding = false
             letterSpacing = -0.02f
         }.also { clockDigitsTv = it }
         val cpv = makeLabel(this, "AM", 16f, pal.mutedText, bold = true, mono = true).apply {
-            setPadding(dp(this@MainActivity, 8), 0, 0, dp(this@MainActivity, 4))
+            includeFontPadding = false
+            setPadding(dp(this@MainActivity, 6), 0, 0, dp(this@MainActivity, 3))
         }.also { clockPeriodTv = it }
         timeRow.addView(cdv)
         timeRow.addView(cpv)
         heroCard.addView(timeRow)
 
-        val cmv = makeLabel(this, buildSyncMetaLabel(), 12.5f, pal.subText).apply {
-            setPadding(0, dp(this@MainActivity, 6), 0, dp(this@MainActivity, 14))
+        val cmv = makeLabel(this, buildCompactSyncLine(), 16f, pal.subText).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 10))
         }.also { clockMetaTv = it }
         heroCard.addView(cmv)
 
-        // Next Alarm Inset Card inside Hero Card (#F7F8F6 light / #091124 dark, 16dp radius)
+        // Next Alarm Inset Card (12dp radius, 12dp pad)
         val alarmInset = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(this@MainActivity, 14), dp(this@MainActivity, 14), dp(this@MainActivity, 14), dp(this@MainActivity, 14))
-            background = roundBox(this@MainActivity, pal.cardAlt, 16, pal.border, 1)
+            setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12))
+            background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
         }
         val ringView = CountdownRingView(this).also { countdownRingView = it }
-        alarmInset.addView(ringView, LinearLayout.LayoutParams(dp(this@MainActivity, 92), dp(this@MainActivity, 92)).apply {
-            rightMargin = dp(this@MainActivity, 14)
+        alarmInset.addView(ringView, LinearLayout.LayoutParams(dp(this@MainActivity, 76), dp(this@MainActivity, 76)).apply {
+            rightMargin = dp(this@MainActivity, 12)
         })
         val insetRight = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val cSub = makeLabel(this, "Next alarm", 12.5f, pal.subText, medium = true).apply {
+        val cSub = makeLabel(this, "Next alarm", 16f, pal.subText, medium = true).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }.also { countdownSubTv = it }
-        val cDig = makeLabel(this, "00:00:00", 28f, pal.text, bold = true, mono = true).apply {
+        val cDig = makeLabel(this, "00:00:00", 25f, pal.text, bold = true, mono = true).apply {
+            includeFontPadding = false
             setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 2))
         }.also { countdownDigitsTv = it }
-        val cAdh = makeLabel(this, "", 12.5f, pal.tealText, medium = true).also { countdownAdhanTv = it }
+        val cAdh = makeLabel(this, "", 16f, pal.tealText, medium = true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }.also { countdownAdhanTv = it }
         insetRight.addView(cSub)
         insetRight.addView(cDig)
         insetRight.addView(cAdh)
@@ -798,54 +948,58 @@ class MainActivity : Activity(), SensorEventListener {
         heroCard.addView(alarmInset)
 
         // Hero Footer Divider + Method Name
-        heroCard.addView(dividerLine(this, pal.borderLight, 16, 12))
-        heroCard.addView(makeLabel(this, AlexandriaSchedule.savedMethodName(this), 12.5f, pal.mutedText))
+        heroCard.addView(dividerLine(this, pal.borderLight, 10, 8))
+        heroCard.addView(makeLabel(this, AlexandriaSchedule.savedMethodName(this), 16f, pal.mutedText).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
 
         wrap.addView(heroCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(this@MainActivity, 16)
+            bottomMargin = dp(this@MainActivity, 10)
         })
 
         // ============================================================
-        // CARD 2: PrayerListPanel (matching PrayerListPanel.tsx 1:1)
+        // CARD 2: Prayer Schedule List (14dp corners, 12dp pad)
         // ============================================================
         val listCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(this@MainActivity, 18), dp(this@MainActivity, 18), dp(this@MainActivity, 18), dp(this@MainActivity, 14))
-            background = roundBox(this@MainActivity, pal.card, 24, pal.border, 1)
+            setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 10))
+            background = roundBox(this@MainActivity, pal.card, 14, pal.border, 1)
         }
 
-        val shortCity = place.substringBefore(",").trim().ifEmpty { place }
         val hijri = AlexandriaSchedule.savedHijri(this).ifEmpty {
             NativeHolidays.formatHijriForEpochMs(nowMs, tzId)
         }
-        val fullDateStr = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.US).apply { timeZone = tz }.format(Date(nowMs))
+        val fullDateStr = SimpleDateFormat("EEE, MMM d", Locale.US).apply { timeZone = tz }.format(Date(nowMs))
 
-        listCard.addView(makeLabel(this, shortCity + " Prayer Schedule", 19f, pal.text, bold = true))
+        listCard.addView(makeLabel(this, shortPlace + " Prayers", 18f, pal.text, bold = true))
         listCard.addView(makeLabel(
             this,
             if (hijri.isNotEmpty()) hijri + " · " + fullDateStr else fullDateStr,
-            14f,
+            16f,
             pal.tealHeading,
-            bold = true
+            medium = true
         ).apply {
-            setPadding(0, dp(this@MainActivity, 4), 0, dp(this@MainActivity, 12))
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 10))
         })
 
-        // Segmented Pill Toggle: Today | 7-Day Cache
+        // Segmented Pill Toggle: Today | 7-Day
         val segTrack = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(this@MainActivity, 4), dp(this@MainActivity, 4), dp(this@MainActivity, 4), dp(this@MainActivity, 4))
+            setPadding(dp(this@MainActivity, 3), dp(this@MainActivity, 3), dp(this@MainActivity, 3), dp(this@MainActivity, 3))
             background = roundBox(this@MainActivity, pal.insetAlt, 12)
         }
         fun addModeTab(key: String, label: String) {
             val active = (scheduleSubView == key)
             val tabBtn = TextView(this).apply {
                 text = label
-                textSize = 13f
+                textSize = 16f
                 gravity = Gravity.CENTER
-                typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                typeface = Typeface.create("sans-serif-medium", if (active) Typeface.BOLD else Typeface.NORMAL)
                 setTextColor(if (active) pal.text else pal.subText)
-                setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 8), dp(this@MainActivity, 10), dp(this@MainActivity, 8))
+                setPadding(dp(this@MainActivity, 8), dp(this@MainActivity, 7), dp(this@MainActivity, 8), dp(this@MainActivity, 7))
                 background = if (active) roundBox(this@MainActivity, pal.card, 9) else null
                 setOnClickListener {
                     scheduleSubView = key
@@ -855,9 +1009,9 @@ class MainActivity : Activity(), SensorEventListener {
             segTrack.addView(tabBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
         addModeTab("today", "Today")
-        addModeTab("week", "7-Day Cache")
+        addModeTab("week", "7-Day")
         listCard.addView(segTrack)
-        listCard.addView(dividerLine(this, pal.borderLight, 14, 4))
+        listCard.addView(dividerLine(this, pal.borderLight, 10, 4))
 
         val weekRows = AlexandriaSchedule.loadWeekRows(this)
         val settings = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
@@ -867,61 +1021,50 @@ class MainActivity : Activity(), SensorEventListener {
         val nextPid = nextTarget?.id
 
         if (scheduleSubView == "week") {
-            // 7-Day Cache Summary Inset Box
             val sumBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(this@MainActivity, 14), dp(this@MainActivity, 14), dp(this@MainActivity, 14), dp(this@MainActivity, 14))
-                background = roundBox(this@MainActivity, pal.cardAlt, 16, pal.border, 1)
+                setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12))
+                background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
             }
             val sumHdr = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.TOP
+                gravity = Gravity.CENTER_VERTICAL
             }
             sumHdr.addView(
                 VectorIconView(this, "hard_drive", pal.tealText, 2f),
-                LinearLayout.LayoutParams(dp(this@MainActivity, 20), dp(this@MainActivity, 20)).apply {
-                    rightMargin = dp(this@MainActivity, 10)
-                    topMargin = dp(this@MainActivity, 2)
+                LinearLayout.LayoutParams(dp(this@MainActivity, 18), dp(this@MainActivity, 18)).apply {
+                    rightMargin = dp(this@MainActivity, 8)
                 }
             )
-            val sumCol = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
+            sumHdr.addView(makeLabel(this, weekRows.size.toString() + " days saved", 16f, pal.text, bold = true).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            sumCol.addView(makeLabel(this, weekRows.size.toString() + " days stored offline locally", 15f, pal.text, bold = true))
-            val lastSyncMs = getSharedPreferences("alex_schedule_prefs", Context.MODE_PRIVATE).getLong("last_sync_ms", 0L)
-            val stampStr = if (lastSyncMs > 0L) {
-                SimpleDateFormat("MMM d, hh:mm a", Locale.US).apply { timeZone = tz }.format(Date(lastSyncMs))
-            } else {
-                "Offline Ready"
-            }
-            sumCol.addView(makeLabel(this, "Downloaded: " + stampStr + " · Offline cache active", 12.5f, pal.subText).apply {
-                setPadding(0, dp(this@MainActivity, 2), 0, 0)
             })
-            sumHdr.addView(sumCol)
+            sumHdr.addView(
+                makeHelpBtn(pal, "7-Day Cache", "Offline schedule synced on Wi-Fi."),
+                LinearLayout.LayoutParams(dp(this@MainActivity, 28), dp(this@MainActivity, 28))
+            )
             sumBox.addView(sumHdr)
 
             val refreshCacheBtn = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                setPadding(dp(this@MainActivity, 14), 0, dp(this@MainActivity, 14), 0)
+                setPadding(dp(this@MainActivity, 12), 0, dp(this@MainActivity, 12), 0)
                 background = roundBox(this@MainActivity, pal.teal, 12)
                 setOnClickListener { syncFromPlaceInput(place) }
                 addView(
                     VectorIconView(this@MainActivity, "refresh", Color.WHITE, 2f),
-                    LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply { rightMargin = dp(this@MainActivity, 7) }
+                    LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply { rightMargin = dp(this@MainActivity, 6) }
                 )
-                addView(makeLabel(this@MainActivity, "Refresh 7-Day Cache", 13.5f, Color.WHITE, bold = true))
+                addView(makeLabel(this@MainActivity, "Refresh Cache", 16f, Color.WHITE, bold = true))
             }
             sumBox.addView(refreshCacheBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(this@MainActivity, 44)).apply {
-                topMargin = dp(this@MainActivity, 12)
+                topMargin = dp(this@MainActivity, 10)
             })
             listCard.addView(sumBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(this@MainActivity, 10)
-                bottomMargin = dp(this@MainActivity, 12)
+                topMargin = dp(this@MainActivity, 8)
+                bottomMargin = dp(this@MainActivity, 10)
             })
 
-            // Scrollable 7-Day Table matching PrayerListPanel.tsx
             val hScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = true }
             val tbl = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
@@ -929,7 +1072,7 @@ class MainActivity : Activity(), SensorEventListener {
                 val r = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(this@MainActivity, 6), dp(this@MainActivity, 10), dp(this@MainActivity, 6), dp(this@MainActivity, 10))
+                    setPadding(dp(this@MainActivity, 6), dp(this@MainActivity, 9), dp(this@MainActivity, 6), dp(this@MainActivity, 9))
                     if (highlight) {
                         background = roundBox(this@MainActivity, pal.tealSoft, 8)
                     }
@@ -938,7 +1081,7 @@ class MainActivity : Activity(), SensorEventListener {
                     r.addView(makeLabel(
                         this,
                         txt,
-                        if (isHeader) 12.5f else 12.5f,
+                        if (isHeader) 14f else 15f,
                         if (isHeader) pal.mutedText else pal.text,
                         bold = isHeader || highlight,
                         mono = !isHeader && idx > 0
@@ -950,9 +1093,9 @@ class MainActivity : Activity(), SensorEventListener {
                 tbl.addView(dividerLine(this, if (isHeader) pal.border else pal.borderLight))
             }
 
-            val widths = listOf(102, 66, 68, 122, 64, 72, 64)
+            val widths = listOf(92, 64, 64, 100, 64, 68, 64)
             addTableRow(
-                listOf("Date", "Fajr", "Sunrise", "Dhuhr / Jumu'ah", "Asr", "Maghrib", "Isha"),
+                listOf("Date", "Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"),
                 widths,
                 isHeader = true,
                 highlight = false
@@ -964,10 +1107,10 @@ class MainActivity : Activity(), SensorEventListener {
                     val cal = Calendar.getInstance(tz).apply { time = dkParser.parse(dk) ?: Date() }
                     cal.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
                 }.getOrDefault(false)
-                val dhuhrVal = dayObj.optString("Dhuhr") + if (rowFri) " (Jum.)" else ""
+                val dhuhrVal = dayObj.optString("Dhuhr") + if (rowFri) " J" else ""
                 addTableRow(
                     listOf(
-                        (if (rowFri) "Fri · " else "") + dk.takeLast(5),
+                        (if (rowFri) "Fri " else "") + dk.takeLast(5),
                         dayObj.optString("Fajr"),
                         dayObj.optString("Sunrise", AlexandriaSchedule.savedSunrise(this)),
                         dhuhrVal,
@@ -994,17 +1137,17 @@ class MainActivity : Activity(), SensorEventListener {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 14), dp(this@MainActivity, 10), dp(this@MainActivity, 14))
+                    setPadding(dp(this@MainActivity, 8), dp(this@MainActivity, 10), dp(this@MainActivity, 8), dp(this@MainActivity, 10))
                     when {
-                        isUpcoming && isSunriseBackup -> background = roundBox(this@MainActivity, pal.goldBg, 16, pal.goldBorder, 1)
-                        isUpcoming -> background = roundBox(this@MainActivity, pal.tealSoft, 16, pal.tealBorder, 1)
+                        isUpcoming && isSunriseBackup -> background = roundBox(this@MainActivity, pal.goldBg, 12, pal.goldBorder, 1)
+                        isUpcoming -> background = roundBox(this@MainActivity, pal.tealSoft, 12, pal.tealBorder, 1)
                     }
                 }
 
                 val leftCol = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        rightMargin = dp(this@MainActivity, 8)
+                        rightMargin = dp(this@MainActivity, 6)
                     }
                 }
                 val titleRow = LinearLayout(this).apply {
@@ -1012,7 +1155,7 @@ class MainActivity : Activity(), SensorEventListener {
                     gravity = Gravity.CENTER_VERTICAL
                 }
                 val enTv = makeLabel(this, titleEn, 17f, pal.text, bold = true)
-                val arTv = makeLabel(this, "  " + titleAr, 15.5f, pal.mutedText)
+                val arTv = makeLabel(this, "  " + titleAr, 16f, pal.mutedText)
                 if (pid == "Dhuhr") {
                     dhuhrTitleTv = enTv
                     dhuhrArTv = arTv
@@ -1023,28 +1166,36 @@ class MainActivity : Activity(), SensorEventListener {
                 if (isSunriseBackup) {
                     val sbTag = makeLabel(
                         this,
-                        if (srArmed) "  · Backup Armed" else "  · Inactive",
-                        12f,
+                        if (srArmed) " · Armed" else "",
+                        14f,
                         if (srArmed) pal.goldText else pal.mutedText,
                         bold = true
                     ).also { sunriseBadgeTv = it }
                     titleRow.addView(sbTag)
+                    titleRow.addView(
+                        makeHelpBtn(
+                            pal,
+                            "Sunrise Backup",
+                            "Arms automatically if you miss stopping the Fajr alarm."
+                        ),
+                        LinearLayout.LayoutParams(dp(this@MainActivity, 24), dp(this@MainActivity, 24)).apply {
+                            leftMargin = dp(this@MainActivity, 6)
+                        }
+                    )
                 } else if (isUpcoming) {
-                    titleRow.addView(makeLabel(this, "  · Next", 13f, pal.tealText, bold = true))
+                    titleRow.addView(makeLabel(this, " · Next", 14f, pal.tealText, bold = true))
                 }
                 leftCol.addView(titleRow)
 
                 val subStr = if (isSunriseBackup) {
-                    if (srArmed) {
-                        "Alarm " + subtractMinsFormatted(raw24, leadMin) + " (−" + leadMin + "m) · Fajr missed"
-                    } else {
-                        "Standby · Activates only if Fajr unstopped"
-                    }
+                    if (srArmed) "Alarm " + subtractMinsFormatted(raw24, leadMin) else "Standby"
                 } else {
-                    if (armed) "Alarm " + subtractMinsFormatted(raw24, leadMin) + " (−" + leadMin + "m)" else "Alarm muted"
+                    if (armed) "Alarm " + subtractMinsFormatted(raw24, leadMin) else "Muted"
                 }
-                val subTv = makeLabel(this, subStr, 12.5f, pal.mutedText, mono = true).apply {
-                    setPadding(0, dp(this@MainActivity, 3), 0, 0)
+                val subTv = makeLabel(this, subStr, 16f, pal.mutedText).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(0, dp(this@MainActivity, 2), 0, 0)
                 }
                 if (isSunriseBackup) sunriseSubTv = subTv
                 leftCol.addView(subTv)
@@ -1053,11 +1204,11 @@ class MainActivity : Activity(), SensorEventListener {
                 row.addView(makeLabel(
                     this,
                     format24To12(raw24),
-                    16.5f,
+                    16f,
                     pal.text,
                     bold = true,
                     mono = true
-                ).apply { setPadding(0, 0, dp(this@MainActivity, 12), 0) })
+                ).apply { setPadding(0, 0, dp(this@MainActivity, 8), 0) })
 
                 val pill = PillSwitchView(this).apply {
                     configure(
@@ -1076,7 +1227,7 @@ class MainActivity : Activity(), SensorEventListener {
                         }
                     )
                 }
-                row.addView(pill, LinearLayout.LayoutParams(dp(this@MainActivity, 54), dp(this@MainActivity, 32)))
+                row.addView(pill, LinearLayout.LayoutParams(dp(this@MainActivity, 50), dp(this@MainActivity, 30)))
 
                 listCard.addView(row)
                 if (showDividerAfter) {
@@ -1106,7 +1257,7 @@ class MainActivity : Activity(), SensorEventListener {
         val prefs = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(this@MainActivity, 14), dp(this@MainActivity, 14), dp(this@MainActivity, 14), dp(this@MainActivity, 24))
+            setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 16))
         }
 
         val curDur = prefs.getInt("duration_minutes", 2).let { if (it == 4 || it == 6) it else 2 }
@@ -1117,73 +1268,65 @@ class MainActivity : Activity(), SensorEventListener {
 
         val mainCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(this@MainActivity, 18), dp(this@MainActivity, 18), dp(this@MainActivity, 18), dp(this@MainActivity, 20))
-            background = roundBox(this@MainActivity, pal.card, 24, pal.border, 1)
+            setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 14))
+            background = roundBox(this@MainActivity, pal.card, 14, pal.border, 1)
         }
 
-        // Card Header
-        val hdrRow = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
+        // Card Header: Title + ? + Back chip
         val hdrTop = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val hdrLeft = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        hdrTop.addView(makeLabel(this, "Alarm & Tone", 18f, pal.text, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                rightMargin = dp(this@MainActivity, 8)
+                rightMargin = dp(this@MainActivity, 6)
             }
-        }
-        hdrLeft.addView(makeLabel(this, "Alarm Rules & Ringtone", 19f, pal.text, bold = true))
-        hdrLeft.addView(makeLabel(
-            this,
-            "Rings " + curDur + " minutes max · Stops early only with your special code",
-            12.5f,
-            pal.subText
-        ).apply { setPadding(0, dp(this@MainActivity, 3), 0, 0) })
-        hdrTop.addView(hdrLeft)
-
+        })
+        hdrTop.addView(
+            makeHelpBtn(pal, "Alarm Rules", "Rings " + curDur + " minutes max. Stop early using your stop code."),
+            LinearLayout.LayoutParams(dp(this@MainActivity, 32), dp(this@MainActivity, 32)).apply {
+                rightMargin = dp(this@MainActivity, 6)
+            }
+        )
         val backBtn = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(this@MainActivity, 11), dp(this@MainActivity, 8), dp(this@MainActivity, 12), dp(this@MainActivity, 8))
+            setPadding(dp(this@MainActivity, 10), 0, dp(this@MainActivity, 10), 0)
             background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
             setOnClickListener { switchSection("schedule") }
             addView(
                 VectorIconView(this@MainActivity, "arrow_left", pal.subText, 2f),
                 LinearLayout.LayoutParams(dp(this@MainActivity, 15), dp(this@MainActivity, 15)).apply { rightMargin = dp(this@MainActivity, 5) }
             )
-            addView(makeLabel(this@MainActivity, "Schedule", 13f, pal.text, bold = true))
+            addView(makeLabel(this@MainActivity, "Back", 15f, pal.text, bold = true))
         }
-        hdrTop.addView(backBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 40)))
-        hdrRow.addView(hdrTop)
-        mainCard.addView(hdrRow)
-        mainCard.addView(dividerLine(this, pal.borderLight, 16, 16))
+        hdrTop.addView(backBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 38)))
+        mainCard.addView(hdrTop)
+        mainCard.addView(makeLabel(this, "Rings " + curDur + "m max with stop code", 16f, pal.subText).apply {
+            setPadding(0, dp(this@MainActivity, 2), 0, 0)
+        })
+        mainCard.addView(dividerLine(this, pal.borderLight, 12, 12))
 
-        // 1. Alarm timing before each prayer (4 options in 2x2 grid on mobile matching AlarmSettingsPanel.tsx)
-        mainCard.addView(makeLabel(this, "Alarm timing before each prayer", 15.5f, pal.text, bold = true))
-        mainCard.addView(makeLabel(
-            this,
-            "Default is 15 minutes before prayer time. Auto-stops after " + curDur + " minutes.",
-            12.5f,
-            pal.subText
-        ).apply { setPadding(0, dp(this@MainActivity, 3), 0, dp(this@MainActivity, 12)) })
+        // 1. Pre-prayer Lead Time (2x2 grid)
+        mainCard.addView(makeLabel(this, "Pre-Prayer Lead", 16f, pal.text, bold = true))
+        mainCard.addView(makeLabel(this, "15 min before prayer default", 16f, pal.subText).apply {
+            setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 8))
+        })
 
         val leadOptions = listOf(10, 15, 20, 30)
         for (chunk in leadOptions.chunked(2)) {
             val gRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             chunk.forEachIndexed { idx, m ->
                 val active = (curLead == m)
-                gRow.addView(makeLabel(this, "−" + m + " min", 13.5f, if (active) Color.WHITE else pal.text, bold = true, mono = true).apply {
+                gRow.addView(makeLabel(this, "−" + m + " min", 16f, if (active) Color.WHITE else pal.text, bold = true, mono = true).apply {
                     gravity = Gravity.CENTER
-                    background = roundBox(this@MainActivity, if (active) pal.teal else pal.card, 12, if (active) pal.teal else pal.border, 1)
+                    background = roundBox(this@MainActivity, if (active) pal.teal else pal.cardAlt, 12, if (active) pal.teal else pal.border, 1)
                     setOnClickListener {
                         prefs.edit().putInt("lead_minutes", m).apply()
                         AlarmScheduler.scheduleNext(this@MainActivity)
                         rebuildSectionBody()
                     }
-                }, LinearLayout.LayoutParams(0, dp(this@MainActivity, 46), 1f).apply {
+                }, LinearLayout.LayoutParams(0, dp(this@MainActivity, 44), 1f).apply {
                     if (idx == 0) rightMargin = dp(this@MainActivity, 8)
                 })
             }
@@ -1192,41 +1335,34 @@ class MainActivity : Activity(), SensorEventListener {
             })
         }
 
-        mainCard.addView(dividerLine(this, pal.borderLight, 10, 16))
+        mainCard.addView(dividerLine(this, pal.borderLight, 8, 12))
 
-        // 2. Alarm rule options (2 min, 4 min, 6 min) + Centered Test Alarm button
-        mainCard.addView(makeLabel(this, "Alarm rule options", 15.5f, pal.text, bold = true))
-        mainCard.addView(makeLabel(this, "Choose maximum ring duration (2 min, 4 min, or 6 min).", 12.5f, pal.subText).apply {
-            setPadding(0, dp(this@MainActivity, 3), 0, dp(this@MainActivity, 12))
+        // 2. Ring Limit + Test Alarm
+        mainCard.addView(makeLabel(this, "Ring Limit", 16f, pal.text, bold = true))
+        mainCard.addView(makeLabel(this, "Auto-stop duration", 16f, pal.subText).apply {
+            setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 8))
         })
         val durRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(2, 4, 6).forEachIndexed { idx, d ->
             val active = (curDur == d)
-            durRow.addView(makeLabel(this, d.toString() + " min", 14f, if (active) Color.WHITE else pal.text, bold = true, mono = true).apply {
+            durRow.addView(makeLabel(this, d.toString() + " min", 16f, if (active) Color.WHITE else pal.text, bold = true, mono = true).apply {
                 gravity = Gravity.CENTER
-                background = roundBox(this@MainActivity, if (active) pal.teal else pal.card, 16, if (active) pal.teal else pal.border, 1)
+                background = roundBox(this@MainActivity, if (active) pal.teal else pal.cardAlt, 12, if (active) pal.teal else pal.border, 1)
                 setOnClickListener {
                     prefs.edit().putInt("duration_minutes", d).apply()
                     AlarmScheduler.scheduleNext(this@MainActivity)
                     rebuildSectionBody()
                 }
-            }, LinearLayout.LayoutParams(0, dp(this@MainActivity, 48), 1f).apply {
+            }, LinearLayout.LayoutParams(0, dp(this@MainActivity, 44), 1f).apply {
                 if (idx < 2) rightMargin = dp(this@MainActivity, 8)
             })
         }
         mainCard.addView(durRow)
 
-        val testBtnWrap = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(this@MainActivity, 16), 0, 0)
-        }
         val testBtn = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(this@MainActivity, 24), 0, dp(this@MainActivity, 24), 0)
-            background = roundBox(this@MainActivity, if (darkMode) pal.teal else Color.parseColor("#0F172A"), 16)
-            elevation = dpf(this@MainActivity, 3f)
+            background = roundBox(this@MainActivity, if (darkMode) pal.teal else Color.parseColor("#1E2421"), 12)
             setOnClickListener {
                 startActivity(Intent(this@MainActivity, AlarmActivity::class.java).apply {
                     putExtra("prayer_name", "Fajr (Test)")
@@ -1236,20 +1372,27 @@ class MainActivity : Activity(), SensorEventListener {
                 })
             }
             addView(VectorIconView(this@MainActivity, "bell", Color.WHITE, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 18), dp(this@MainActivity, 18)).apply { rightMargin = dp(this@MainActivity, 8) })
-            addView(makeLabel(this@MainActivity, "Test Alarm", 14.5f, Color.WHITE, bold = true))
+            addView(makeLabel(this@MainActivity, "Test Alarm", 16f, Color.WHITE, bold = true))
         }
-        testBtnWrap.addView(testBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 48)))
-        mainCard.addView(testBtnWrap)
+        mainCard.addView(testBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(this@MainActivity, 46)).apply {
+            topMargin = dp(this@MainActivity, 10)
+        })
 
-        mainCard.addView(dividerLine(this, pal.borderLight, 18, 16))
+        mainCard.addView(dividerLine(this, pal.borderLight, 14, 12))
 
-        // 3. Special Stop Code
+        // 3. Stop Code
         val codeTitleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        codeTitleRow.addView(VectorIconView(this, "lock", pal.tealText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply { rightMargin = dp(this@MainActivity, 7) })
-        codeTitleRow.addView(makeLabel(this, "Special Stop Code", 15.5f, pal.text, bold = true))
+        codeTitleRow.addView(VectorIconView(this, "lock", pal.tealText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply { rightMargin = dp(this@MainActivity, 6) })
+        codeTitleRow.addView(makeLabel(this, "Stop Code", 16f, pal.text, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        codeTitleRow.addView(
+            makeHelpBtn(pal, "Stop Code", "Digits show a one-hand keypad to silence the alarm early."),
+            LinearLayout.LayoutParams(dp(this@MainActivity, 28), dp(this@MainActivity, 28))
+        )
         mainCard.addView(codeTitleRow)
-        mainCard.addView(makeLabel(this, "Use digits (e.g. 1234) for an instant one-hand keypad when the alarm rings", 12.5f, pal.subText).apply {
-            setPadding(0, dp(this@MainActivity, 3), 0, dp(this@MainActivity, 12))
+        mainCard.addView(makeLabel(this, "Digits open a quick keypad", 16f, pal.subText).apply {
+            setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 8))
         })
 
         val codeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -1257,36 +1400,33 @@ class MainActivity : Activity(), SensorEventListener {
             setText(prefs.getString("stop_code", "1234") ?: "1234")
             inputType = InputType.TYPE_CLASS_TEXT
             typeface = Typeface.MONOSPACE
-            textSize = 15f
+            textSize = 16f
             setTextColor(pal.text)
-            setPadding(dp(this@MainActivity, 14), dp(this@MainActivity, 8), dp(this@MainActivity, 14), dp(this@MainActivity, 8))
+            setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 8), dp(this@MainActivity, 12), dp(this@MainActivity, 8))
             background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
         }
-        val saveCodeBtn = makeLabel(this, "Save Code", 13.5f, pal.text, bold = true).apply {
+        val saveCodeBtn = makeLabel(this, "Save Code", 16f, pal.text, bold = true).apply {
             gravity = Gravity.CENTER
-            setPadding(dp(this@MainActivity, 16), 0, dp(this@MainActivity, 16), 0)
-            background = roundBox(this@MainActivity, pal.card, 12, pal.border, 1)
+            setPadding(dp(this@MainActivity, 14), 0, dp(this@MainActivity, 14), 0)
+            background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
             setOnClickListener {
                 val clean = codeInput.text.toString().trim().ifEmpty { "1234" }
                 prefs.edit().putString("stop_code", clean).apply()
                 codeInput.setText(clean)
-                AlertDialog.Builder(this@MainActivity)
-                    .setMessage("Stop code saved: " + clean)
-                    .setPositiveButton("OK", null)
-                    .show()
+                showInfoSheet("Saved", "Stop code set to " + clean)
             }
         }
         codeRow.addView(codeInput, LinearLayout.LayoutParams(0, dp(this@MainActivity, 46), 1f).apply { rightMargin = dp(this@MainActivity, 8) })
         codeRow.addView(saveCodeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 46)))
         mainCard.addView(codeRow)
 
-        mainCard.addView(dividerLine(this, pal.borderLight, 18, 16))
+        mainCard.addView(dividerLine(this, pal.borderLight, 14, 12))
 
-        // Helper for grouped Radio Ringtone List matching AlarmSettingsPanel.tsx lines 329-439
+        // Concise Built-in Tone Metadata
         val builtinTones = listOf(
-            Triple("medina", "Soft Medina Chime", "Warm gentle synthesized chime ideal before dawn"),
-            Triple("bell", "Classic Morning Bell", "Clear triple-note wake-up bell"),
-            Triple("ascending", "Gentle Ascending Call", "Gradual rising three-note melody")
+            Triple("medina", "Soft Medina", "Gentle pre-dawn chime"),
+            Triple("bell", "Morning Bell", "Triple wake-up bell"),
+            Triple("ascending", "Ascending Call", "Rising 3-note chime")
         )
 
         fun buildRadioRingtoneList(
@@ -1300,7 +1440,7 @@ class MainActivity : Activity(), SensorEventListener {
         ): LinearLayout {
             val listBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = roundBox(this@MainActivity, pal.card, 16, pal.border, 1)
+                background = roundBox(this@MainActivity, pal.card, 12, pal.border, 1)
                 setPadding(dp(this@MainActivity, 1), dp(this@MainActivity, 1), dp(this@MainActivity, 1), dp(this@MainActivity, 1))
             }
 
@@ -1317,12 +1457,11 @@ class MainActivity : Activity(), SensorEventListener {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(this@MainActivity, 14), dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12))
+                    setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10))
                     if (isSel) setBackgroundColor(pal.tealSoft)
                     setOnClickListener { onSelectTone(tKey) }
                 }
 
-                // Custom radio circle (20dp ring + 8dp white center dot)
                 val radioRing = LinearLayout(this).apply {
                     gravity = Gravity.CENTER
                     background = circleBox(this@MainActivity, if (isSel) pal.teal else Color.TRANSPARENT, if (isSel) pal.teal else pal.mutedText, 2)
@@ -1333,7 +1472,7 @@ class MainActivity : Activity(), SensorEventListener {
                     }
                 }
                 row.addView(radioRing, LinearLayout.LayoutParams(dp(this@MainActivity, 20), dp(this@MainActivity, 20)).apply {
-                    rightMargin = dp(this@MainActivity, 12)
+                    rightMargin = dp(this@MainActivity, 10)
                 })
 
                 val txtCol = LinearLayout(this).apply {
@@ -1342,32 +1481,32 @@ class MainActivity : Activity(), SensorEventListener {
                         rightMargin = dp(this@MainActivity, 8)
                     }
                 }
-                txtCol.addView(makeLabel(this, tTitle, 14f, pal.text, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-                txtCol.addView(makeLabel(this, tDesc, 11.5f, pal.mutedText).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                txtCol.addView(makeLabel(this, tTitle, 16f, pal.text, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                txtCol.addView(makeLabel(this, tDesc, 16f, pal.mutedText).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
                 row.addView(txtCol)
 
                 val playBtn = LinearLayout(this).apply {
                     gravity = Gravity.CENTER
-                    background = roundBox(this@MainActivity, pal.card, 12, pal.border, 1)
+                    background = roundBox(this@MainActivity, pal.cardAlt, 10, pal.border, 1)
                     setOnClickListener { toggleTonePreview(pKey, slotKey, tKey, maxVol) }
                     addView(
                         VectorIconView(this@MainActivity, if (isPlaying) "stop" else "play", if (isPlaying) pal.tealText else pal.text, 2f),
-                        LinearLayout.LayoutParams(dp(this@MainActivity, 15), dp(this@MainActivity, 15))
+                        LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16))
                     )
                 }
-                row.addView(playBtn, LinearLayout.LayoutParams(dp(this@MainActivity, 36), dp(this@MainActivity, 36)))
+                row.addView(playBtn, LinearLayout.LayoutParams(dp(this@MainActivity, 38), dp(this@MainActivity, 38)))
 
                 if (isCustomRow) {
                     val delBtn = LinearLayout(this).apply {
                         gravity = Gravity.CENTER
-                        background = roundBox(this@MainActivity, pal.card, 12, pal.dangerBorder, 1)
+                        background = roundBox(this@MainActivity, pal.card, 10, pal.dangerBorder, 1)
                         setOnClickListener { onDeleteCustom() }
                         addView(
                             VectorIconView(this@MainActivity, "trash", pal.dangerText, 1.9f),
                             LinearLayout.LayoutParams(dp(this@MainActivity, 15), dp(this@MainActivity, 15))
                         )
                     }
-                    row.addView(delBtn, LinearLayout.LayoutParams(dp(this@MainActivity, 36), dp(this@MainActivity, 36)).apply {
+                    row.addView(delBtn, LinearLayout.LayoutParams(dp(this@MainActivity, 38), dp(this@MainActivity, 38)).apply {
                         leftMargin = dp(this@MainActivity, 6)
                     })
                 }
@@ -1388,25 +1527,23 @@ class MainActivity : Activity(), SensorEventListener {
         fun makeUploadButton(onClick: () -> Unit): LinearLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(this@MainActivity, 14), dp(this@MainActivity, 9), dp(this@MainActivity, 14), dp(this@MainActivity, 9))
-            background = roundBox(this@MainActivity, pal.card, 12, pal.border, 1)
+            setPadding(dp(this@MainActivity, 12), 0, dp(this@MainActivity, 12), 0)
+            background = roundBox(this@MainActivity, pal.cardAlt, 10, pal.border, 1)
             setOnClickListener { onClick() }
-            addView(VectorIconView(this@MainActivity, "upload", pal.tealText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 15), dp(this@MainActivity, 15)).apply { rightMargin = dp(this@MainActivity, 7) })
-            addView(makeLabel(this@MainActivity, "Choose File", 13f, pal.text, bold = true))
+            addView(VectorIconView(this@MainActivity, "upload", pal.tealText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 15), dp(this@MainActivity, 15)).apply { rightMargin = dp(this@MainActivity, 6) })
+            addView(makeLabel(this@MainActivity, "Choose File", 15f, pal.text, bold = true))
         }
 
-        // 4. Choose Alarm Ringtone (Pre-prayer)
+        // 4. Pre-Prayer Tone
         val preHdr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val preCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(this@MainActivity, 8) }
         }
-        preCol.addView(makeLabel(this, "Choose Alarm Ringtone", 15.5f, pal.text, bold = true))
-        preCol.addView(makeLabel(this, "Pre-prayer alert · Select a built-in chime or upload your own audio file.", 12.5f, pal.subText).apply {
-            setPadding(0, dp(this@MainActivity, 2), 0, 0)
-        })
+        preCol.addView(makeLabel(this, "Pre-Prayer Tone", 16f, pal.text, bold = true))
+        preCol.addView(makeLabel(this, "Alert chime or audio", 16f, pal.subText))
         preHdr.addView(preCol)
-        preHdr.addView(makeUploadButton { pendingRingtoneSlot = "pre-prayer"; chooseRingtone() })
+        preHdr.addView(makeUploadButton { pendingRingtoneSlot = "pre-prayer"; chooseRingtone() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 38)))
         mainCard.addView(preHdr)
 
         val customPreName = prefs.getString("ringtone_name", null)
@@ -1416,7 +1553,7 @@ class MainActivity : Activity(), SensorEventListener {
                 selectedPreTone,
                 "pre-",
                 "pre-prayer",
-                "Selected audio file · Saved offline",
+                "Saved offline",
                 onSelectTone = { k -> prefs.edit().putString("selected_tone", k).apply(); rebuildSectionBody() },
                 onDeleteCustom = {
                     prefs.edit().remove("ringtone_uri").remove("ringtone_name").apply()
@@ -1427,22 +1564,16 @@ class MainActivity : Activity(), SensorEventListener {
                 }
             ),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(this@MainActivity, 12)
+                topMargin = dp(this@MainActivity, 10)
                 bottomMargin = dp(this@MainActivity, 10)
             }
         )
 
-        val preToneDisplay = if (selectedPreTone == "custom" && !customPreName.isNullOrEmpty()) customPreName
-        else builtinTones.firstOrNull { it.first == selectedPreTone }?.second ?: "Soft Medina Chime"
-        mainCard.addView(makeLabel(this, "Selected ringtone: " + preToneDisplay, 13.5f, pal.tealText, bold = true).apply {
-            setPadding(0, 0, 0, dp(this@MainActivity, 10))
-        })
-
-        // Gentle fade-in + Volume Slider + Wi-Fi Only
+        // Gentle fade-in + Volume + Wi-Fi Only
         val fadeCheck = CheckBox(this).apply {
             isChecked = prefs.getBoolean("gentle_fade_in", true)
-            text = "  Gentle 12s volume fade-in (great for Fajr)"
-            textSize = 13.5f
+            text = " 12s fade-in"
+            textSize = 16f
             setTextColor(pal.text)
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("gentle_fade_in", checked).apply() }
         }
@@ -1451,11 +1582,11 @@ class MainActivity : Activity(), SensorEventListener {
         val volRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(this@MainActivity, 8), 0, dp(this@MainActivity, 6))
+            setPadding(0, dp(this@MainActivity, 6), 0, dp(this@MainActivity, 4))
         }
-        volRow.addView(VectorIconView(this, "volume", pal.tealText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply { rightMargin = dp(this@MainActivity, 8) })
-        volRow.addView(makeLabel(this, "Volume", 13.5f, pal.subText, medium = true).apply { setPadding(0, 0, dp(this@MainActivity, 8), 0) })
-        val volPctTv = makeLabel(this, maxVol.toString() + "%", 13.5f, pal.text, bold = true, mono = true)
+        volRow.addView(VectorIconView(this, "volume", pal.tealText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply { rightMargin = dp(this@MainActivity, 6) })
+        volRow.addView(makeLabel(this, "Volume", 16f, pal.subText, medium = true).apply { setPadding(0, 0, dp(this@MainActivity, 6), 0) })
+        val volPctTv = makeLabel(this, maxVol.toString() + "%", 16f, pal.text, bold = true, mono = true)
         val volSeek = SeekBar(this).apply {
             max = 80
             progress = (maxVol - 20).coerceIn(0, 80)
@@ -1471,29 +1602,33 @@ class MainActivity : Activity(), SensorEventListener {
             })
         }
         volRow.addView(volSeek)
-        volRow.addView(volPctTv, LinearLayout.LayoutParams(dp(this@MainActivity, 46), LinearLayout.LayoutParams.WRAP_CONTENT))
+        volRow.addView(volPctTv, LinearLayout.LayoutParams(dp(this@MainActivity, 52), LinearLayout.LayoutParams.WRAP_CONTENT))
         mainCard.addView(volRow)
 
-        mainCard.addView(dividerLine(this, pal.borderLight, 10, 10))
+        mainCard.addView(dividerLine(this, pal.borderLight, 8, 8))
         val wifiRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        wifiRow.addView(VectorIconView(this, "wifi", pal.tealText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply { rightMargin = dp(this@MainActivity, 4) })
         val wifiCheck = CheckBox(this).apply {
             isChecked = prefs.getBoolean("wifi_only", true)
-            text = "  Sync clock & 7-day schedule on Wi-Fi only"
-            textSize = 13.5f
+            text = " Wi-Fi sync only"
+            textSize = 16f
             setTextColor(pal.text)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("wifi_only", checked).apply() }
         }
-        wifiRow.addView(VectorIconView(this, "wifi", pal.tealText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply { rightMargin = dp(this@MainActivity, 4) })
         wifiRow.addView(wifiCheck)
+        wifiRow.addView(
+            makeHelpBtn(pal, "Wi-Fi Policy", "Background clock and 7-day sync wait for Wi-Fi to save cellular data."),
+            LinearLayout.LayoutParams(dp(this@MainActivity, 28), dp(this@MainActivity, 28))
+        )
         mainCard.addView(wifiRow)
 
-        mainCard.addView(dividerLine(this, pal.borderLight, 16, 16))
+        mainCard.addView(dividerLine(this, pal.borderLight, 14, 12))
 
-        // 7. Choose Default Adhan Ringtone
+        // 5. Default Adhan Tone
         val defHdr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val defCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1501,13 +1636,11 @@ class MainActivity : Activity(), SensorEventListener {
         }
         val defTitleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         defTitleRow.addView(VectorIconView(this, "music", pal.tealText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply { rightMargin = dp(this@MainActivity, 6) })
-        defTitleRow.addView(makeLabel(this, "Choose default Adhan ringtone", 15.5f, pal.text, bold = true))
+        defTitleRow.addView(makeLabel(this, "Default Adhan", 16f, pal.text, bold = true))
         defCol.addView(defTitleRow)
-        defCol.addView(makeLabel(this, "Select a built-in chime or audio file as the default Adhan at every prayer time.", 12.5f, pal.subText).apply {
-            setPadding(0, dp(this@MainActivity, 2), 0, 0)
-        })
+        defCol.addView(makeLabel(this, "Plays at prayer time", 16f, pal.subText))
         defHdr.addView(defCol)
-        defHdr.addView(makeUploadButton { pendingRingtoneSlot = "default-adhan"; chooseRingtone() })
+        defHdr.addView(makeUploadButton { pendingRingtoneSlot = "default-adhan"; chooseRingtone() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 38)))
         mainCard.addView(defHdr)
 
         val defAdhanName = prefs.getString("default_adhan_name", null)
@@ -1517,7 +1650,7 @@ class MainActivity : Activity(), SensorEventListener {
                 defAdhanTone,
                 "adhan-def-",
                 "default-adhan",
-                "Default Adhan audio file · Plays in full",
+                "Plays in full",
                 onSelectTone = { k -> prefs.edit().putString("default_adhan_tone", k).apply(); rebuildSectionBody() },
                 onDeleteCustom = {
                     prefs.edit().remove("default_adhan_uri").remove("default_adhan_name").apply()
@@ -1528,25 +1661,29 @@ class MainActivity : Activity(), SensorEventListener {
                 }
             ),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(this@MainActivity, 12)
-                bottomMargin = dp(this@MainActivity, 10)
+                topMargin = dp(this@MainActivity, 10)
+                bottomMargin = dp(this@MainActivity, 12)
             }
         )
 
         val defToneDisplay = if (defAdhanTone == "custom" && !defAdhanName.isNullOrEmpty()) defAdhanName
-        else builtinTones.firstOrNull { it.first == defAdhanTone }?.second ?: "Soft Medina Chime"
-        mainCard.addView(makeLabel(this, "Selected default Adhan: " + defToneDisplay, 13.5f, pal.tealText, bold = true))
+        else builtinTones.firstOrNull { it.first == defAdhanTone }?.second ?: "Soft Medina"
 
-        mainCard.addView(dividerLine(this, pal.borderLight, 18, 16))
+        mainCard.addView(dividerLine(this, pal.borderLight, 6, 12))
 
-        // 8. Per-Prayer Ringtone Customization
-        mainCard.addView(makeLabel(this, "Per-Prayer Ringtone Customization", 15.5f, pal.text, bold = true))
-        mainCard.addView(makeLabel(
-            this,
-            "Assign the default Adhan or any other audio file you select to each prayer.",
-            12.5f,
-            pal.subText
-        ).apply { setPadding(0, dp(this@MainActivity, 3), 0, dp(this@MainActivity, 12)) })
+        // 6. Per-Prayer Adhan
+        val perHdr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        perHdr.addView(makeLabel(this, "Per-Prayer Tone", 16f, pal.text, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        perHdr.addView(
+            makeHelpBtn(pal, "Per-Prayer Adhan", "Set a custom Adhan or chime for each daily prayer."),
+            LinearLayout.LayoutParams(dp(this@MainActivity, 28), dp(this@MainActivity, 28))
+        )
+        mainCard.addView(perHdr)
+        mainCard.addView(makeLabel(this, "Override per prayer", 16f, pal.subText).apply {
+            setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 10))
+        })
 
         val prayersMeta = listOf(
             Triple("Fajr", "الفجر", "Fa"),
@@ -1560,31 +1697,31 @@ class MainActivity : Activity(), SensorEventListener {
             val pFile = prefs.getString("prayer_name_" + pid, null)
             val activeLabel = when {
                 sel == "prayer-custom" && !pFile.isNullOrEmpty() -> pFile
-                sel == "medina" -> "Soft Medina Chime"
-                sel == "bell" -> "Classic Morning Bell"
-                sel == "ascending" -> "Gentle Ascending Call"
-                else -> "Default Adhan (" + defToneDisplay + ")"
+                sel == "medina" -> "Soft Medina"
+                sel == "bell" -> "Morning Bell"
+                sel == "ascending" -> "Ascending Call"
+                else -> "Default (" + defToneDisplay + ")"
             }
             val pSlotKey = "prayer-" + pid
             val pCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(this@MainActivity, 14), dp(this@MainActivity, 12), dp(this@MainActivity, 14), dp(this@MainActivity, 12))
-                background = roundBox(this@MainActivity, pal.cardAlt, 16, pal.border, 1)
+                setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10))
+                background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
             }
             val pTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            val avatar = makeLabel(this, pAbbr, 13.5f, pal.tealText, bold = true).apply {
+            val avatar = makeLabel(this, pAbbr, 15f, pal.tealText, bold = true).apply {
                 gravity = Gravity.CENTER
-                background = roundBox(this@MainActivity, pal.tealSoft, 12, pal.tealBorder, 1)
+                background = roundBox(this@MainActivity, pal.tealSoft, 10, pal.tealBorder, 1)
             }
-            pTop.addView(avatar, LinearLayout.LayoutParams(dp(this@MainActivity, 38), dp(this@MainActivity, 38)).apply {
+            pTop.addView(avatar, LinearLayout.LayoutParams(dp(this@MainActivity, 36), dp(this@MainActivity, 36)).apply {
                 rightMargin = dp(this@MainActivity, 10)
             })
             val pInfo = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
-            pInfo.addView(makeLabel(this, pid + "  (" + pAr + ")", 14f, pal.text, bold = true))
-            pInfo.addView(makeLabel(this, "Active: " + activeLabel, 11.5f, pal.mutedText).apply {
+            pInfo.addView(makeLabel(this, pid + " " + pAr, 16f, pal.text, bold = true))
+            pInfo.addView(makeLabel(this, activeLabel, 16f, pal.mutedText).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             })
@@ -1594,34 +1731,34 @@ class MainActivity : Activity(), SensorEventListener {
             val pCtrls = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(this@MainActivity, 10), 0, 0)
+                setPadding(0, dp(this@MainActivity, 8), 0, 0)
             }
             val tonePickerPill = makeLabel(
                 this,
-                if (sel == "default") "Default Adhan" else activeLabel,
-                12f,
+                if (sel == "default") "Default" else activeLabel,
+                15f,
                 pal.text,
                 bold = true
             ).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 8), dp(this@MainActivity, 10), dp(this@MainActivity, 8))
-                background = roundBox(this@MainActivity, pal.card, 12, pal.border, 1)
+                setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 6), dp(this@MainActivity, 10), dp(this@MainActivity, 6))
+                background = roundBox(this@MainActivity, pal.card, 10, pal.border, 1)
                 setOnClickListener {
                     val optKeys = mutableListOf("default", "medina", "bell", "ascending")
                     val optLabels = mutableListOf(
-                        "Default Adhan (" + defToneDisplay + ")",
-                        "Soft Medina Chime",
-                        "Classic Morning Bell",
-                        "Gentle Ascending Call"
+                        "Default (" + defToneDisplay + ")",
+                        "Soft Medina",
+                        "Morning Bell",
+                        "Ascending Call"
                     )
                     if (!pFile.isNullOrEmpty()) {
                         optKeys.add(1, "prayer-custom")
                         optLabels.add(1, "File: " + pFile)
                     }
                     AlertDialog.Builder(this@MainActivity)
-                        .setTitle(pid + " Adhan Tone")
+                        .setTitle(pid + " Adhan")
                         .setItems(optLabels.toTypedArray()) { _, which ->
                             prefs.edit().putString("adhan_sel_" + pid, optKeys[which]).apply()
                             rebuildSectionBody()
@@ -1641,7 +1778,7 @@ class MainActivity : Activity(), SensorEventListener {
             if (!pFile.isNullOrEmpty()) {
                 val delBtn = LinearLayout(this).apply {
                     gravity = Gravity.CENTER
-                    background = roundBox(this@MainActivity, pal.card, 12, pal.dangerBorder, 1)
+                    background = roundBox(this@MainActivity, pal.card, 10, pal.dangerBorder, 1)
                     setOnClickListener {
                         prefs.edit().remove("prayer_uri_" + pid).remove("prayer_name_" + pid).apply()
                         if (prefs.getString("adhan_sel_" + pid, "default") == "prayer-custom") {
@@ -1658,7 +1795,7 @@ class MainActivity : Activity(), SensorEventListener {
 
             val pPlayBtn = LinearLayout(this).apply {
                 gravity = Gravity.CENTER
-                background = roundBox(this@MainActivity, pal.card, 12, pal.border, 1)
+                background = roundBox(this@MainActivity, pal.card, 10, pal.border, 1)
                 setOnClickListener { toggleTonePreview(pSlotKey, pSlotKey, defAdhanTone, maxVol) }
                 addView(
                     VectorIconView(this@MainActivity, if (playingPreviewKey == pSlotKey) "stop" else "play", if (playingPreviewKey == pSlotKey) pal.tealText else pal.text, 2f),
@@ -1669,7 +1806,7 @@ class MainActivity : Activity(), SensorEventListener {
             pCard.addView(pCtrls)
 
             mainCard.addView(pCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(this@MainActivity, 10)
+                bottomMargin = dp(this@MainActivity, 8)
             })
         }
 
@@ -1695,17 +1832,17 @@ class MainActivity : Activity(), SensorEventListener {
 
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(this@MainActivity, 14), dp(this@MainActivity, 14), dp(this@MainActivity, 14), dp(this@MainActivity, 24))
+            setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 14))
         }
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(this@MainActivity, 18), dp(this@MainActivity, 18), dp(this@MainActivity, 18), dp(this@MainActivity, 20))
-            background = roundBox(this@MainActivity, pal.card, 24, pal.border, 1)
+            setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 14))
+            background = roundBox(this@MainActivity, pal.card, 14, pal.border, 1)
         }
 
-        // Top Bar: Qibla Compass + Offline GPS lock | Open GPS Once button
+        // Top Bar: Qibla Title + ? + Use GPS
         val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1713,107 +1850,112 @@ class MainActivity : Activity(), SensorEventListener {
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                rightMargin = dp(this@MainActivity, 8)
+                rightMargin = dp(this@MainActivity, 6)
             }
         }
-        titleCol.addView(makeLabel(this, "Qibla Compass", 19f, pal.text, bold = true))
-        titleCol.addView(makeLabel(this, "Offline GPS lock · " + activeCity, 12.5f, pal.mutedText).apply {
-            setPadding(0, dp(this@MainActivity, 2), 0, 0)
+        titleCol.addView(makeLabel(this, "Qibla Compass", 18f, pal.text, bold = true))
+        titleCol.addView(makeLabel(this, activeCity.substringBefore(",").trim(), 16f, pal.mutedText).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         })
         topRow.addView(titleCol)
+
+        topRow.addView(
+            makeHelpBtn(pal, "Offline Qibla GPS", "GPS locks your Qibla angle once and turns off immediately with zero mobile data."),
+            LinearLayout.LayoutParams(dp(this@MainActivity, 32), dp(this@MainActivity, 32)).apply {
+                rightMargin = dp(this@MainActivity, 6)
+            }
+        )
 
         val gpsHeaderBtn = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(this@MainActivity, 12), 0, dp(this@MainActivity, 12), 0)
-            background = roundBox(this@MainActivity, pal.teal, 12)
+            setPadding(dp(this@MainActivity, 10), 0, dp(this@MainActivity, 10), 0)
+            background = roundBox(this@MainActivity, pal.teal, 10)
             setOnClickListener {
                 qiblaErrorTv?.visibility = View.GONE
                 requestQiblaGpsOnce(activeCity)
             }
             addView(
                 VectorIconView(this@MainActivity, if (isLocked) "rotate_ccw" else "gps", Color.WHITE, 2f),
-                LinearLayout.LayoutParams(dp(this@MainActivity, 15), dp(this@MainActivity, 15)).apply { rightMargin = dp(this@MainActivity, 6) }
+                LinearLayout.LayoutParams(dp(this@MainActivity, 15), dp(this@MainActivity, 15)).apply { rightMargin = dp(this@MainActivity, 5) }
             )
             addView(makeLabel(
                 this@MainActivity,
                 when {
-                    gpsLocating -> "Reading GPS..."
+                    gpsLocating -> "Locating..."
                     isLocked -> "Update GPS"
-                    else -> "Open GPS Once"
+                    else -> "Use GPS"
                 },
-                13f,
+                15f,
                 Color.WHITE,
                 bold = true
             ))
         }
-        topRow.addView(gpsHeaderBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 42)))
+        topRow.addView(gpsHeaderBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 38)))
         card.addView(topRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        card.addView(dividerLine(this, pal.borderLight, 14, 14))
+        card.addView(dividerLine(this, pal.borderLight, 10, 10))
 
-        // Amber GPS Prompt Box when unlocked or city changed
         if (!isLocked) {
             val promptBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(this@MainActivity, 14), dp(this@MainActivity, 14), dp(this@MainActivity, 14), dp(this@MainActivity, 14))
-                background = roundBox(this@MainActivity, pal.goldBg, 16, pal.goldBorder, 1)
+                setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 10), dp(this@MainActivity, 12), dp(this@MainActivity, 12))
+                background = roundBox(this@MainActivity, pal.goldBg, 12, pal.goldBorder, 1)
             }
-            val promptHeading = if (cityChanged) "Location changed to " + activeCity else "GPS angle needed once for " + activeCity
-            promptBox.addView(makeLabel(this, promptHeading, 14f, pal.text, bold = true))
+            val promptHeading = if (cityChanged) "City changed" else "GPS lock needed"
+            promptBox.addView(makeLabel(this, promptHeading, 16f, pal.text, bold = true))
             promptBox.addView(makeLabel(
                 this,
-                "Open GPS once to lock your city's Qibla angle from North. GPS turns off immediately after and uses zero mobile data.",
-                12.5f,
+                "Tap once for offline Qibla",
+                16f,
                 pal.subText
-            ).apply { setPadding(0, dp(this@MainActivity, 4), 0, dp(this@MainActivity, 10)) })
+            ).apply { setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 8)) })
 
             val useGpsBtn = makeLabel(
                 this,
-                if (gpsLocating) "Locking GPS..." else "Use GPS Once",
-                13.5f,
-                if (darkMode) Color.parseColor("#0F172A") else Color.WHITE,
+                if (gpsLocating) "Locating..." else "Use GPS",
+                16f,
+                if (darkMode) Color.parseColor("#12161A") else Color.WHITE,
                 bold = true
             ).apply {
                 gravity = Gravity.CENTER
-                setPadding(dp(this@MainActivity, 16), 0, dp(this@MainActivity, 16), 0)
-                background = roundBox(this@MainActivity, if (darkMode) Color.parseColor("#FBBF24") else Color.parseColor("#0F172A"), 12)
+                background = roundBox(this@MainActivity, if (darkMode) Color.parseColor("#FBBF24") else Color.parseColor("#1E2421"), 10)
                 setOnClickListener {
                     qiblaErrorTv?.visibility = View.GONE
                     requestQiblaGpsOnce(activeCity)
                 }
             }
-            promptBox.addView(useGpsBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(this@MainActivity, 42)))
+            promptBox.addView(useGpsBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(this@MainActivity, 44)))
             card.addView(promptBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(this@MainActivity, 14)
+                bottomMargin = dp(this@MainActivity, 10)
             })
         }
 
-        val qErr = makeLabel(this, "", 12.5f, pal.dangerText, bold = true).apply {
+        val qErr = makeLabel(this, "", 16f, pal.dangerText, bold = true).apply {
             visibility = View.GONE
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(this@MainActivity, 10))
+            setPadding(0, 0, 0, dp(this@MainActivity, 8))
         }.also { qiblaErrorTv = it }
         card.addView(qErr)
 
-        // Astrolabe & Illuminated Mihrab Qibla Dial
+        // Sized cleanly for 360dp x 800dp portrait screen
         val qCompass = QiblaCompassView(this).apply {
             updateCompass(lockedDeg, smoothedHeading, darkMode)
         }.also { qiblaCompassView = it }
-        card.addView(qCompass, LinearLayout.LayoutParams(dp(this@MainActivity, 284), dp(this@MainActivity, 284)).apply {
-            topMargin = dp(this@MainActivity, 4)
-            bottomMargin = dp(this@MainActivity, 12)
+        card.addView(qCompass, LinearLayout.LayoutParams(dp(this@MainActivity, 248), dp(this@MainActivity, 248)).apply {
+            topMargin = dp(this@MainActivity, 2)
+            bottomMargin = dp(this@MainActivity, 10)
         })
 
-        // Live Alignment Guidance
-        val qGuide = makeLabel(this, "Lock GPS once to locate Qibla", 16.5f, pal.text, bold = true).apply {
+        val qGuide = makeLabel(this, "Lock GPS first", 17f, pal.text, bold = true).apply {
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(this@MainActivity, 14))
+            setPadding(0, 0, 0, dp(this@MainActivity, 10))
         }.also { qiblaGuidanceTv = it }
         card.addView(qGuide)
 
-        card.addView(dividerLine(this, pal.border, 0, 14))
+        card.addView(dividerLine(this, pal.border, 0, 10))
 
-        // Clean 3-Column Unboxed Typographic Telemetry Strip
+        // Clean 3-Column Telemetry Strip
         val telemRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1824,10 +1966,10 @@ class MainActivity : Activity(), SensorEventListener {
                 gravity = Gravity.CENTER_HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
-            col.addView(makeLabel(this, label, 11.5f, pal.mutedText, medium = true).apply { gravity = Gravity.CENTER })
+            col.addView(makeLabel(this, label, 14f, pal.mutedText, medium = true).apply { gravity = Gravity.CENTER })
             val valTv = makeLabel(this, value, 16f, pal.text, bold = true, mono = true).apply {
                 gravity = Gravity.CENTER
-                setPadding(0, dp(this@MainActivity, 3), 0, 0)
+                setPadding(0, dp(this@MainActivity, 2), 0, 0)
             }
             col.addView(valTv)
             telemRow.addView(col)
@@ -1837,32 +1979,31 @@ class MainActivity : Activity(), SensorEventListener {
         val angleText = if (lockedDeg != null) {
             String.format(Locale.US, "%.1f° %s", lockedDeg, cardinalDirection(lockedDeg))
         } else "--"
-        addTelemCol("Angle from North", angleText)
+        addTelemCol("Bearing", angleText)
         val qHead = addTelemCol(
-            "Compass Heading",
+            "Heading",
             String.format(Locale.US, "%.0f° %s", smoothedHeading, cardinalDirection(smoothedHeading))
         ).also { qiblaHeadingTv = it }
         val distText = if (lockedDeg != null) {
             NumberFormat.getIntegerInstance(Locale.US).format(distKm) + " km"
         } else "--"
-        addTelemCol("Kaaba Distance", distText)
-        // keep lint happy on qHead
+        addTelemCol("Distance", distText)
         qHead.isClickable = false
         card.addView(telemRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         val qNote = makeLabel(
             this,
             when {
-                !compassAvailable -> "No hardware compass detected on this device."
-                compassLowAcc -> "Move phone in a figure-8 to calibrate compass sensor."
+                !compassAvailable -> "No compass sensor"
+                compassLowAcc -> "Move phone in figure-8"
                 else -> ""
             },
-            12f,
+            16f,
             pal.mutedText
         ).apply {
             gravity = Gravity.CENTER
             visibility = if (!compassAvailable || compassLowAcc) View.VISIBLE else View.GONE
-            setPadding(0, dp(this@MainActivity, 10), 0, 0)
+            setPadding(0, dp(this@MainActivity, 8), 0, 0)
         }.also { qiblaSensorNoteTv = it }
         card.addView(qNote)
 
@@ -1874,31 +2015,32 @@ class MainActivity : Activity(), SensorEventListener {
     private fun updateLiveScheduleViews() {
         val nowMs = SntpSync.exactInternetNowMs(this)
         val place = AlexandriaSchedule.savedPlaceName(this)
+        val shortPlace = place.substringBefore(",").trim().ifEmpty { place }
         val tzId = AlexandriaSchedule.savedTimezone(this)
         val tz = TimeZone.getTimeZone(tzId)
         val clockFmt = SimpleDateFormat("hh:mm:ss", Locale.US).apply { timeZone = tz }
         val amPmFmt = SimpleDateFormat("a", Locale.US).apply { timeZone = tz }
-        val dateShortFmt = SimpleDateFormat("EEE, MMM d, yyyy", Locale.US).apply { timeZone = tz }
+        val dateShortFmt = SimpleDateFormat("EEE, MMM d", Locale.US).apply { timeZone = tz }
 
-        heroDateMetaTv?.text = place + " · " + dateShortFmt.format(Date(nowMs))
+        heroDateMetaTv?.text = shortPlace + " · " + dateShortFmt.format(Date(nowMs))
         clockDigitsTv?.text = clockFmt.format(Date(nowMs))
         clockPeriodTv?.text = amPmFmt.format(Date(nowMs))
-        clockMetaTv?.text = buildSyncMetaLabel()
+        clockMetaTv?.text = buildCompactSyncLine()
 
         val isFri = AlexandriaSchedule.isFridayInSavedZone(this, nowMs)
         dhuhrTitleTv?.text = if (isFri) "Al-Jumu'ah" else "Dhuhr"
         dhuhrArTv?.text = if (isFri) "  الجمعة" else "  الظهر"
 
         val srArmed = AlexandriaSchedule.isSunriseBackupArmedToday(this, nowMs)
-        sunriseBadgeTv?.text = if (srArmed) "  · Backup Armed" else "  · Inactive"
+        sunriseBadgeTv?.text = if (srArmed) " · Armed" else ""
 
         val settings = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         val leadMin = settings.getInt("lead_minutes", 15).coerceIn(5, 60)
         val target = AlexandriaSchedule.nextAlarmTarget(this, nowMs, leadMin)
         if (target == null) {
-            countdownSubTv?.text = "No armed prayers"
+            countdownSubTv?.text = "All alarms off"
             countdownDigitsTv?.text = "--:--:--"
-            countdownAdhanTv?.text = "Enable at least one prayer below"
+            countdownAdhanTv?.text = "Enable a prayer"
             countdownRingView?.updateState(0.04f, darkMode)
             return
         }
@@ -1908,20 +2050,31 @@ class MainActivity : Activity(), SensorEventListener {
         val prayerDiffSec = ((target.prayerUtcMs - nowMs) / 1000L).coerceAtLeast(0L)
 
         countdownSubTv?.text = when (target.mode) {
-            "sunrise-backup" -> "Next alarm · Backup Sunrise"
-            "adhan" -> "Adhan · " + displayName + " (" + target.prayerTimeStr + ")"
-            else -> "Next alarm · " + leadMin + "m before " + displayName
+            "sunrise-backup" -> "Backup Sunrise"
+            "adhan" -> displayName + " Adhan"
+            else -> "Next · " + displayName + " (−" + leadMin + "m)"
         }
         countdownDigitsTv?.text = formatDurationSec(alarmDiffSec)
         countdownAdhanTv?.text = if (target.id == "Sunrise") {
-            "Sunrise in " + formatDurationSec(prayerDiffSec)
+            "Sunrise " + formatDurationSec(prayerDiffSec)
         } else {
-            displayName + " adhan in " + formatDurationSec(prayerDiffSec)
+            "Adhan " + formatDurationSec(prayerDiffSec)
         }
 
         val alarmMinutesLeft = alarmDiffSec / 60f
         val ratio = (1f - (alarmMinutesLeft / 360f)).coerceIn(0.04f, 1f)
         countdownRingView?.updateState(ratio, darkMode)
+    }
+
+    private fun buildCompactSyncLine(): String {
+        val info = lastSyncedInfo ?: SntpSync.currentSyncInfo(this)
+        if (!info.syncedOk) return "Offline local clock"
+        val absDrift = abs(info.driftMs)
+        return if (absDrift >= 2000L) {
+            "Synced · " + (absDrift / 1000L) + "s drift fixed"
+        } else {
+            "Atomic NTP · " + info.rttMs + "ms"
+        }
     }
 
     private fun buildSyncMetaLabel(): String {
@@ -1937,7 +2090,7 @@ class MainActivity : Activity(), SensorEventListener {
         } else {
             "Device clock matches internet"
         }
-        return info.source + " · " + info.rttMs + "ms sync · " + driftStr
+        return info.source + " · " + info.rttMs + "ms · " + driftStr
     }
 
     private fun toggleTonePreview(key: String, slotKey: String, presetTone: String, maxVol: Int) {
@@ -1992,11 +2145,7 @@ class MainActivity : Activity(), SensorEventListener {
                     AlarmScheduler.scheduleNext(this@MainActivity)
                     runOnUiThread {
                         updateLiveScheduleViews()
-                        AlertDialog.Builder(this@MainActivity)
-                            .setTitle("Clock Synchronized")
-                            .setMessage(buildSyncMetaLabel())
-                            .setPositiveButton("OK", null)
-                            .show()
+                        showInfoSheet("Clock Synced", buildSyncMetaLabel())
                     }
                 }
             }
@@ -2016,11 +2165,7 @@ class MainActivity : Activity(), SensorEventListener {
                         if (ok) {
                             promptQiblaGpsIfCityChanged(AlexandriaSchedule.savedPlaceName(this@MainActivity))
                         } else {
-                            AlertDialog.Builder(this@MainActivity)
-                                .setTitle("City Not Found")
-                                .setMessage("Could not find prayer times for " + typedPlace)
-                                .setPositiveButton("OK", null)
-                                .show()
+                            showInfoSheet("City Not Found", "Could not find " + typedPlace)
                         }
                     }
                 }
@@ -2060,7 +2205,7 @@ class MainActivity : Activity(), SensorEventListener {
             compassAvailable = true
         } else {
             compassAvailable = false
-            qiblaSensorNoteTv?.text = "No hardware compass detected on this device."
+            qiblaSensorNoteTv?.text = "No compass sensor"
             qiblaSensorNoteTv?.visibility = View.VISIBLE
         }
     }
@@ -2139,13 +2284,13 @@ class MainActivity : Activity(), SensorEventListener {
                 else -> pal.text
             })
             qiblaGuidanceTv?.text = when {
-                aligned -> "Facing Qibla · Ready to Pray"
+                aligned -> "Facing Qibla"
                 diff > 0f -> String.format(Locale.US, "Turn %.0f° right", diff)
                 else -> String.format(Locale.US, "Turn %.0f° left", abs(diff))
             }
         } else {
             qiblaGuidanceTv?.setTextColor(pal.text)
-            qiblaGuidanceTv?.text = "Lock GPS once to locate Qibla"
+            qiblaGuidanceTv?.text = "Lock GPS first"
         }
     }
 
@@ -2166,14 +2311,14 @@ class MainActivity : Activity(), SensorEventListener {
         if (lm == null || !lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
             pendingGpsSettingsCity = targetCity
             AlertDialog.Builder(this)
-                .setTitle("Turn On GPS Once")
-                .setMessage("Enable device GPS to measure the exact Qibla angle from North for " + targetCity + ". GPS turns off right after locking.")
-                .setPositiveButton("Open GPS Settings") { _, _ ->
+                .setTitle("Turn On GPS")
+                .setMessage("Enable GPS once to lock Qibla for " + targetCity + ".")
+                .setPositiveButton("Open GPS") { _, _ ->
                     runCatching { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
                 }
                 .setNegativeButton("Cancel") { _, _ ->
                     pendingGpsSettingsCity = null
-                    showQiblaError("GPS is turned off. Enable GPS once to measure your Qibla angle.")
+                    showQiblaError("GPS off. Turn GPS on to set Qibla.")
                 }
                 .show()
             return
@@ -2185,7 +2330,7 @@ class MainActivity : Activity(), SensorEventListener {
     @SuppressLint("MissingPermission")
     private fun startSingleGpsFix(targetCity: String) {
         val lm = locationManager ?: run {
-            showQiblaError("Location service unavailable.")
+            showQiblaError("Location unavailable")
             return
         }
         cancelActiveGps()
@@ -2212,7 +2357,7 @@ class MainActivity : Activity(), SensorEventListener {
             if (cached != null) {
                 saveAndShowQiblaFromLocation(targetCity, cached)
             } else {
-                showQiblaError("Unable to start GPS receiver on this device.")
+                showQiblaError("GPS unavailable")
             }
             return
         }
@@ -2224,7 +2369,7 @@ class MainActivity : Activity(), SensorEventListener {
                 saveAndShowQiblaFromLocation(targetCity, cached)
             } else {
                 if (activeSection == "qibla") rebuildSectionBody()
-                showQiblaError("Unable to get GPS signal. Turn on device Location/GPS outdoors and try again.")
+                showQiblaError("GPS timeout. Try outdoors.")
             }
         }
         gpsTimeoutRunnable = timeoutTask
@@ -2280,9 +2425,9 @@ class MainActivity : Activity(), SensorEventListener {
         val qCity = prefs.getString("qibla_city", "") ?: ""
         if (qCity.isNotEmpty() && !qCity.equals(newPlace, ignoreCase = true)) {
             AlertDialog.Builder(this)
-                .setTitle("City Changed to " + newPlace)
-                .setMessage("Open GPS once again to measure your new Qibla direction from North for " + newPlace + "?")
-                .setPositiveButton("Open Qibla GPS") { _, _ ->
+                .setTitle("City Changed")
+                .setMessage("Update Qibla GPS for " + newPlace + "?")
+                .setPositiveButton("Use GPS") { _, _ ->
                     switchSection("qibla")
                     requestQiblaGpsOnce(newPlace)
                 }
@@ -2299,15 +2444,15 @@ class MainActivity : Activity(), SensorEventListener {
             if (grantResults.any { it == PackageManager.PERMISSION_GRANTED } && city != null) {
                 requestQiblaGpsOnce(city)
             } else {
-                showQiblaError("Location permission denied. Please allow GPS once to measure your Qibla angle.")
+                showQiblaError("Allow location to lock Qibla")
             }
         }
     }
 
     private fun chooseRingtone() {
-        val options = arrayOf("Audio File (MP3 / WAV / M4A)", "System Alarm Ringtones")
+        val options = arrayOf("Audio File", "System Alarm")
         AlertDialog.Builder(this)
-            .setTitle("Choose Alarm Ringtone")
+            .setTitle("Select Audio")
             .setItems(options) { _, which ->
                 if (which == 0) {
                     val filePicker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -2411,9 +2556,9 @@ class MainActivity : Activity(), SensorEventListener {
             onProceed()
         } else {
             AlertDialog.Builder(this)
-                .setTitle("Wi-Fi Unavailable")
-                .setMessage("Wi-Fi is not connected. Would you like to use mobile data for this one-time sync?")
-                .setPositiveButton("Allow One-Time Mobile Data") { _, _ -> onProceed() }
+                .setTitle("Wi-Fi Off")
+                .setMessage("Use mobile data for one sync?")
+                .setPositiveButton("Use Data") { _, _ -> onProceed() }
                 .setNegativeButton("Cancel") { _, _ -> onCancel?.invoke() }
                 .setOnCancelListener { onCancel?.invoke() }
                 .show()
@@ -2451,6 +2596,7 @@ class MainActivity : Activity(), SensorEventListener {
     }
 
     override fun onDestroy() {
+        activeBottomSheet?.dismiss()
         cancelActiveGps()
         stopCompassSensors()
         TonePreviewPlayer.stop()
@@ -2459,9 +2605,8 @@ class MainActivity : Activity(), SensorEventListener {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (gearMenuOpen) {
-            gearMenuOpen = false
-            gearMenuOverlay.visibility = View.GONE
+        if (activeBottomSheet?.isShowing == true) {
+            activeBottomSheet?.dismiss()
             return
         }
         if (activeSection != "schedule") {

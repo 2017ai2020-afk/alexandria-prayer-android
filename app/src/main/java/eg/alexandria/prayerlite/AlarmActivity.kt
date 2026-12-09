@@ -119,13 +119,13 @@ class AlarmActivity : Activity() {
 
         if (alarmMode == "adhan") {
             container.gravity = Gravity.CENTER
-            val badgeSize = dp(116)
+            val badgeSize = dp(128)
             val logoBadge = LinearLayout(this).apply {
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
                     setColor(Color.argb(32, 255, 255, 255))
-                    cornerRadius = dp(30).toFloat()
-                    setStroke(dp(1), Color.argb(72, 255, 255, 255))
+                    cornerRadius = dp(32).toFloat()
+                    setStroke(dp(1), Color.argb(76, 255, 255, 255))
                 }
                 addView(ImageView(context).apply {
                     setImageResource(R.drawable.ic_launcher)
@@ -136,39 +136,40 @@ class AlarmActivity : Activity() {
                             outline.setRoundRect(0, 0, view.width, view.height, dp(18).toFloat())
                         }
                     }
-                }, LinearLayout.LayoutParams(dp(80), dp(80)))
+                }, LinearLayout.LayoutParams(dp(92), dp(92)))
             }
             container.addView(logoBadge, LinearLayout.LayoutParams(badgeSize, badgeSize).apply {
-                bottomMargin = dp(20)
+                bottomMargin = dp(22)
             })
 
             container.addView(TextView(this).apply {
                 text = prayerName
-                textSize = 36f
-                setTypeface(Typeface.DEFAULT_BOLD)
+                textSize = 38f
+                typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                letterSpacing = -0.02f
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
             })
             container.addView(TextView(this).apply {
                 text = if (prayerTimeStr.isNotEmpty()) "$prayerTimeStr · $placeName" else placeName
-                textSize = 15f
+                textSize = 16f
                 setTypeface(Typeface.DEFAULT_BOLD)
                 setTextColor(Color.parseColor("#FDE68A"))
                 gravity = Gravity.CENTER
-                setPadding(0, dp(8), 0, dp(28))
+                setPadding(0, dp(8), 0, dp(30))
             })
 
             val dismissBtn = Button(this).apply {
-                text = "Dismiss"
+                text = "Stop Adhan"
                 isAllCaps = false
-                textSize = 14f
+                textSize = 16f
                 setTypeface(Typeface.DEFAULT_BOLD)
-                setTextColor(Color.parseColor("#D1FAE5"))
-                setPadding(dp(24), dp(10), dp(24), dp(10))
+                setTextColor(Color.WHITE)
+                setPadding(dp(26), dp(12), dp(26), dp(12))
                 background = GradientDrawable().apply {
                     setColor(Color.argb(32, 255, 255, 255))
-                    cornerRadius = dp(20).toFloat()
-                    setStroke(dp(1), Color.argb(72, 255, 255, 255))
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), Color.argb(76, 255, 255, 255))
                 }
                 setOnClickListener { finishAlarmAndReschedule() }
             }
@@ -187,15 +188,15 @@ class AlarmActivity : Activity() {
             return
         }
 
-        // Pre-prayer Splash Logo Badge matching app splash screen
-        val badgeSize = dp(82)
+        // Pre-prayer Hero Splash Badge matching Dec 6 release
         val logoBadge = LinearLayout(this).apply {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
-                setColor(Color.argb(32, 255, 255, 255))
+                setColor(Color.argb(30, 255, 255, 255))
                 cornerRadius = dp(24).toFloat()
-                setStroke(dp(1), Color.argb(72, 255, 255, 255))
+                setStroke(dp(1), Color.argb(76, 255, 255, 255))
             }
+            elevation = dp(8).toFloat()
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_launcher)
                 scaleType = ImageView.ScaleType.FIT_CENTER
@@ -207,73 +208,75 @@ class AlarmActivity : Activity() {
                 }
             }, LinearLayout.LayoutParams(dp(56), dp(56)))
         }
-        container.addView(logoBadge, LinearLayout.LayoutParams(badgeSize, badgeSize).apply {
+        container.addView(logoBadge, LinearLayout.LayoutParams(dp(80), dp(80)).apply {
             bottomMargin = dp(12)
         })
 
-        // App Title + Subtitle ("Prayer Times" / "Get ready to pray")
         container.addView(TextView(this).apply {
             text = "Prayer Times"
             textSize = 28f
-            setTypeface(Typeface.DEFAULT_BOLD)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            letterSpacing = -0.02f
+            includeFontPadding = false
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
         })
         container.addView(TextView(this).apply {
-            text = if (alarmMode == "sunrise-backup") "WAKE UP BEFORE SUNRISE" else "GET READY TO PRAY"
+            text = if (alarmMode == "sunrise-backup") "Wake up before sunrise" else "Get ready to pray"
+            isAllCaps = true
             textSize = 12f
             setTypeface(Typeface.DEFAULT_BOLD)
-            letterSpacing = 0.16f
+            letterSpacing = 0.22f
             setTextColor(Color.parseColor("#FDE68A"))
             gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(14))
+            setPadding(0, dp(4), 0, dp(12))
         })
 
         // Prayer Reminder Pill / Time Info
         val detailText = when {
-            isTest -> "TEST ALARM ACTIVE · $placeName"
-            alarmMode == "sunrise-backup" -> "Fajr pre-alarm missed · Sunrise $prayerTimeStr · $placeName"
-            prayerTimeStr.isNotEmpty() -> "$leadMin min before $prayerName ($prayerTimeStr) · $placeName"
-            else -> "$leadMin min before $prayerName · $placeName"
+            isTest -> "Test Alarm · $placeName"
+            alarmMode == "sunrise-backup" -> "Sunrise Backup ($prayerTimeStr)"
+            prayerTimeStr.isNotEmpty() -> "$leadMin min before $prayerName ($prayerTimeStr)"
+            else -> "$leadMin min before $prayerName"
         }
         container.addView(TextView(this).apply {
             text = detailText
-            textSize = 14f
+            textSize = 16f
             setTypeface(Typeface.DEFAULT_BOLD)
-            setTextColor(Color.parseColor("#D1FAE5"))
+            setTextColor(Color.parseColor("#FDE68A"))
             gravity = Gravity.CENTER
             setPadding(dp(14), dp(8), dp(14), dp(8))
             background = GradientDrawable().apply {
-                setColor(Color.argb(26, 255, 255, 255))
-                cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), Color.argb(48, 255, 255, 255))
+                setColor(Color.argb(28, 255, 255, 255))
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.argb(64, 255, 255, 255))
             }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(16)
+            bottomMargin = dp(12)
         })
 
         // Alarm Duration Clock Card
         val clockCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(20), dp(16), dp(20), dp(18))
+            setPadding(dp(16), dp(14), dp(16), dp(16))
             background = GradientDrawable().apply {
-                setColor(Color.argb(30, 255, 255, 255))
-                cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), Color.argb(60, 255, 255, 255))
+                setColor(Color.argb(28, 255, 255, 255))
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), Color.argb(64, 255, 255, 255))
             }
         }
         clockCard.addView(TextView(this).apply {
             text = "AUTO-STOPS IN"
-            textSize = 11f
+            textSize = 13f
             setTypeface(Typeface.DEFAULT_BOLD)
-            letterSpacing = 0.14f
-            setTextColor(Color.parseColor("#A7F3D0"))
+            letterSpacing = 0.18f
+            setTextColor(Color.parseColor("#D1FAE5"))
             gravity = Gravity.CENTER
         })
         val countdownLabel = TextView(this).apply {
             text = String.format(Locale.US, "%02d:%02d", durationSec / 60, durationSec % 60)
-            textSize = 48f
+            textSize = 44f
             typeface = Typeface.MONOSPACE
             setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
             fontFeatureSettings = "tnum"
@@ -292,13 +295,13 @@ class AlarmActivity : Activity() {
         clockCard.addView(progressBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8)))
 
         container.addView(clockCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(18)
+            bottomMargin = dp(16)
         })
 
         // Stop-code Prompt & Controls
         container.addView(TextView(this).apply {
-            text = "Enter stop code to silence alarm"
-            textSize = 14f
+            text = "Enter stop code"
+            textSize = 16f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(10))

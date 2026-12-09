@@ -59,54 +59,54 @@ data class AppPalette(
 fun appPalette(dark: Boolean): AppPalette = if (dark) {
     AppPalette(
         dark = true,
-        bg = Color.parseColor("#020617"),
-        card = Color.parseColor("#0F172A"),
-        cardAlt = Color.parseColor("#091124"),
-        insetAlt = Color.parseColor("#1E293B"),
-        border = Color.parseColor("#1E293B"),
-        borderLight = Color.parseColor("#1E293B"),
-        text = Color.parseColor("#FFFFFF"),
-        subText = Color.parseColor("#CBD5E1"),
-        mutedText = Color.parseColor("#94A3B8"),
+        bg = Color.parseColor("#12161A"),
+        card = Color.parseColor("#1A2026"),
+        cardAlt = Color.parseColor("#222930"),
+        insetAlt = Color.parseColor("#29323B"),
+        border = Color.parseColor("#2E3842"),
+        borderLight = Color.parseColor("#252D36"),
+        text = Color.parseColor("#EDF0F3"),
+        subText = Color.parseColor("#C3CCD6"),
+        mutedText = Color.parseColor("#98A4B3"),
         teal = Color.parseColor("#0F766E"),
         tealDark = Color.parseColor("#0D5F56"),
-        tealSoft = Color.parseColor("#0B2E2B"),
-        tealBorder = Color.parseColor("#115E59"),
-        tealText = Color.parseColor("#2DD4BF"),
-        tealHeading = Color.parseColor("#5EEAD4"),
-        goldBg = Color.parseColor("#2A1D09"),
+        tealSoft = Color.parseColor("#132E2B"),
+        tealBorder = Color.parseColor("#1D4F49"),
+        tealText = Color.parseColor("#4FD1C5"),
+        tealHeading = Color.parseColor("#76E4DA"),
+        goldBg = Color.parseColor("#2A2010"),
         goldBorder = Color.parseColor("#92400E"),
         goldText = Color.parseColor("#FCD34D"),
-        dangerBg = Color.parseColor("#331018"),
+        dangerBg = Color.parseColor("#2F161D"),
         dangerBorder = Color.parseColor("#881337"),
-        dangerText = Color.parseColor("#FB7185"),
-        navBg = Color.parseColor("#0F172A")
+        dangerText = Color.parseColor("#FDA4AF"),
+        navBg = Color.parseColor("#181E24")
     )
 } else {
     AppPalette(
         dark = false,
-        bg = Color.parseColor("#F7F8F6"),
-        card = Color.parseColor("#FFFFFF"),
-        cardAlt = Color.parseColor("#F7F8F6"),
-        insetAlt = Color.parseColor("#F1F5F9"),
-        border = Color.parseColor("#E2E8F0"),
-        borderLight = Color.parseColor("#F1F5F9"),
-        text = Color.parseColor("#0F172A"),
-        subText = Color.parseColor("#475569"),
-        mutedText = Color.parseColor("#64748B"),
+        bg = Color.parseColor("#F4F5F0"),
+        card = Color.parseColor("#FAFBF8"),
+        cardAlt = Color.parseColor("#ECEFE9"),
+        insetAlt = Color.parseColor("#E3E7DF"),
+        border = Color.parseColor("#D6DCD1"),
+        borderLight = Color.parseColor("#E6EAE2"),
+        text = Color.parseColor("#1E2421"),
+        subText = Color.parseColor("#424D47"),
+        mutedText = Color.parseColor("#58655E"),
         teal = Color.parseColor("#0F766E"),
         tealDark = Color.parseColor("#0D5F56"),
-        tealSoft = Color.parseColor("#EEF7F5"),
-        tealBorder = Color.parseColor("#BFE3DC"),
+        tealSoft = Color.parseColor("#E5F2EE"),
+        tealBorder = Color.parseColor("#AED4CA"),
         tealText = Color.parseColor("#0F766E"),
-        tealHeading = Color.parseColor("#115E59"),
-        goldBg = Color.parseColor("#FFFBEB"),
-        goldBorder = Color.parseColor("#FCD34D"),
-        goldText = Color.parseColor("#B45309"),
-        dangerBg = Color.parseColor("#FEF2F2"),
+        tealHeading = Color.parseColor("#0D5F56"),
+        goldBg = Color.parseColor("#FDF6E3"),
+        goldBorder = Color.parseColor("#EAB308"),
+        goldText = Color.parseColor("#92400E"),
+        dangerBg = Color.parseColor("#FDF2F2"),
         dangerBorder = Color.parseColor("#FECDD3"),
-        dangerText = Color.parseColor("#E11D48"),
-        navBg = Color.parseColor("#FFFFFF")
+        dangerText = Color.parseColor("#BE123C"),
+        navBg = Color.parseColor("#FAFBF8")
     )
 }
 
@@ -119,7 +119,7 @@ fun dpf(ctx: Context, v: Float): Float =
 fun roundBox(
     ctx: Context,
     fill: Int,
-    radiusDp: Int = 16,
+    radiusDp: Int = 14,
     strokeColor: Int = 0,
     strokeWidthDp: Int = 1
 ): GradientDrawable = GradientDrawable().apply {
@@ -157,7 +157,7 @@ fun dividerLine(ctx: Context, color: Int, marginTopDp: Int = 0, marginBottomDp: 
 fun makeLabel(
     ctx: Context,
     textStr: String,
-    sp: Float = 14f,
+    sp: Float = 16f,
     color: Int,
     bold: Boolean = false,
     mono: Boolean = false,
@@ -169,7 +169,7 @@ fun makeLabel(
     typeface = when {
         mono && bold -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         mono -> Typeface.MONOSPACE
-        bold -> Typeface.create("sans-serif", Typeface.BOLD)
+        bold -> Typeface.create("sans-serif-medium", Typeface.BOLD)
         medium -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
         else -> Typeface.create("sans-serif", Typeface.NORMAL)
     }
@@ -227,6 +227,22 @@ class VectorIconView(
         p.reset()
 
         when (iconName) {
+            "sun" -> {
+                if (filledAccentColor != 0) {
+                    fillPaint.color = filledAccentColor
+                    canvas.drawCircle(12f, 12f, 4.2f, fillPaint)
+                    fillPaint.color = iconColor
+                }
+                canvas.drawCircle(12f, 12f, 4.2f, strokePaint)
+                canvas.drawLine(12f, 2f, 12f, 4.4f, strokePaint)
+                canvas.drawLine(12f, 19.6f, 12f, 22f, strokePaint)
+                canvas.drawLine(2f, 12f, 4.4f, 12f, strokePaint)
+                canvas.drawLine(19.6f, 12f, 22f, 12f, strokePaint)
+                canvas.drawLine(4.9f, 4.9f, 6.6f, 6.6f, strokePaint)
+                canvas.drawLine(17.4f, 17.4f, 19.1f, 19.1f, strokePaint)
+                canvas.drawLine(4.9f, 19.1f, 6.6f, 17.4f, strokePaint)
+                canvas.drawLine(17.4f, 6.6f, 19.1f, 4.9f, strokePaint)
+            }
             "moon" -> {
                 p.moveTo(12f, 3f)
                 p.cubicTo(10.8f, 4.9f, 10.6f, 7.5f, 12f, 9.7f)
@@ -242,6 +258,20 @@ class VectorIconView(
                     canvas.drawPath(p, fillPaint)
                     fillPaint.color = iconColor
                 }
+                canvas.drawPath(p, strokePaint)
+            }
+            "help" -> {
+                canvas.drawCircle(12f, 12f, 9.2f, strokePaint)
+                p.moveTo(9.3f, 9.2f)
+                p.cubicTo(9.6f, 7.6f, 10.7f, 6.8f, 12.1f, 6.8f)
+                p.cubicTo(13.7f, 6.8f, 14.9f, 7.8f, 14.9f, 9.3f)
+                p.cubicTo(14.9f, 10.7f, 13.6f, 11.4f, 12.2f, 12.2f)
+                p.lineTo(12f, 13.6f)
+                canvas.drawPath(p, strokePaint)
+                canvas.drawCircle(12f, 17f, 0.95f, fillPaint)
+            }
+            "chevron_down" -> {
+                p.moveTo(6f, 9f); p.lineTo(12f, 15f); p.lineTo(18f, 9f)
                 canvas.drawPath(p, strokePaint)
             }
             "settings" -> {
@@ -627,8 +657,8 @@ class CountdownRingView(context: Context) : View(context) {
 
         trackPaint.strokeWidth = stroke
         arcPaint.strokeWidth = stroke
-        trackPaint.color = if (darkMode) Color.parseColor("#1E293B") else Color.parseColor("#E2E8F0")
-        val accent = if (darkMode) Color.parseColor("#2DD4BF") else Color.parseColor("#0F766E")
+        trackPaint.color = if (darkMode) Color.parseColor("#2E3842") else Color.parseColor("#D6DCD1")
+        val accent = if (darkMode) Color.parseColor("#4FD1C5") else Color.parseColor("#0F766E")
         arcPaint.color = accent
 
         canvas.drawArc(oval, 0f, 360f, false, trackPaint)
