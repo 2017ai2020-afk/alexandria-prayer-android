@@ -349,6 +349,19 @@ object AppLocale {
                 else -> null
             }
         }
+        if (s.endsWith(" upcoming")) {
+            val n = s.removeSuffix(" upcoming").trim()
+            return when (lang) {
+                "ar" -> "$n مناسبة قادمة"
+                "id" -> "$n mendatang"
+                "ms" -> "$n akan datang"
+                "tr" -> "$n yaklaşan"
+                "ur" -> "$n آنے والے"
+                "fr" -> "$n à venir"
+                "ru" -> "$n ожидается"
+                else -> null
+            }
+        }
         return null
     }
 
@@ -795,6 +808,19 @@ object AppLocale {
     fun trHolidayTitle(name: String, ar: Boolean): String {
         val lang = if (ar && activeLang == "en") "ar" else activeLang
         if (lang == "en") return name
+        if (name.startsWith("Moon Sighting Observation (") && name.endsWith(" Crescent)")) {
+            val monthPart = name.removePrefix("Moon Sighting Observation (").removeSuffix(" Crescent)")
+            return when (lang) {
+                "ar" -> "استطلاع هلال $monthPart"
+                "id" -> "Rukyatul Hilal ($monthPart)"
+                "ms" -> "Cerapan Hilal ($monthPart)"
+                "tr" -> "Hilal Gözlemi ($monthPart)"
+                "ur" -> "رویتِ ہلال ($monthPart)"
+                "fr" -> "Observation du croissant ($monthPart)"
+                "ru" -> "Наблюдение серпа ($monthPart)"
+                else -> name
+            }
+        }
         if (name.startsWith("Eid Al-Fitr (Day ")) {
             val d = name.removePrefix("Eid Al-Fitr (Day ").removeSuffix(")")
             return when (lang) {
@@ -828,7 +854,7 @@ object AppLocale {
                 "Coptic Easter Sunday" -> "أحد القيامة المجيد"
                 "Sham El-Nessim (Spring Festival)" -> "شم النسيم"
                 "Sinai Liberation Day" -> "عيد تحرير سيناء"
-                "Labour Day" -> "عيد العمال"
+                "Labour Day", "Labor Day" -> "عيد العمال"
                 "June 30 Revolution Day" -> "ثورة ٣٠ يونيو"
                 "July 23 Revolution Day" -> "ثورة ٢٣ يوليو"
                 "Armed Forces Day" -> "عيد القوات المسلحة (٦ أكتوبر)"
@@ -839,6 +865,19 @@ object AppLocale {
                 "Commemoration Day" -> "يوم الشهيد الإماراتي"
                 "UAE National Day" -> "اليوم الوطني الإماراتي"
                 "UAE National Day Holiday" -> "عطلة اليوم الوطني الإماراتي"
+                "Good Friday" -> "الجمعة العظيمة"
+                "Easter Monday" -> "إثنين الفصح"
+                "Early May Bank Holiday" -> "عطلة أوائل مايو"
+                "Spring Bank Holiday" -> "عطلة الربيع الرسمية"
+                "Summer Bank Holiday" -> "عطلة الصيف الرسمية"
+                "Martin Luther King Jr. Day" -> "يوم مارتن لوثر كينغ"
+                "Presidents' Day" -> "يوم الرؤساء"
+                "Memorial Day" -> "يوم الذكرى"
+                "Juneteenth National Independence Day" -> "عيد التحرر الوطني"
+                "Thanksgiving Day" -> "عيد الشكر"
+                "Bastille Day" -> "العيد الوطني الفرنسي"
+                "Armistice Day" -> "يوم الهدنة"
+                "Victory in Europe Day" -> "يوم النصر في أوروبا"
                 "Christmas Day" -> "عيد الميلاد"
                 "Boxing Day" -> "يوم الصناديق"
                 "Independence Day" -> "عيد الاستقلال"
@@ -848,9 +887,22 @@ object AppLocale {
                 "Day of Ashura (10 Muharram)" -> "يوم عاشوراء (١٠ محرم)"
                 "Mawlid al-Nabi" -> "المولد النبوي الشريف"
                 "Al-Isra' wal-Mi'raj" -> "الإسراء والمعراج"
+                "Mid-Sha'ban (Laylat al-Bara'ah)" -> "ليلة النصف من شعبان"
                 "Start of Ramadan" -> "بداية شهر رمضان"
                 "Laylat al-Qadr (27 Ramadan)" -> "ليلة القدر (٢٧ رمضان)"
                 "Day of Arafah (9 Dhu al-Hijjah)" -> "وقفة عرفات (٩ ذو الحجة)"
+                "Bank Holiday" -> "عطلة بنكية"
+                "Federal Holiday" -> "عطلة فيدرالية"
+                "Official Holiday" -> "عطلة رسمية"
+                "National Holiday" -> "عيد وطني"
+                "Public Holiday" -> "عطلة عامة"
+                "Official Vacation" -> "إجازة رسمية"
+                "Official Vacation & Festival" -> "إجازة ومناسبة رسمية"
+                "Islamic Festival" -> "مناسبة إسلامية"
+                "Islamic Observance" -> "تحري الهلال / مناسبة إسلامية"
+                "Ramadan Festival" -> "مناسبة رمضانية"
+                "Religious Festival" -> "عيد ديني"
+                "National Observance" -> "مناسبة وطنية"
                 else -> name
             }
         }
@@ -861,9 +913,21 @@ object AppLocale {
                 "Day of Ashura (10 Muharram)" -> "Hari Asyura (10 Muharram)"
                 "Mawlid al-Nabi" -> "Maulid Nabi Muhammad"
                 "Al-Isra' wal-Mi'raj" -> "Isra Mikraj"
+                "Mid-Sha'ban (Laylat al-Bara'ah)" -> "Nisfu Syaban"
                 "Start of Ramadan" -> "Awal Ramadan"
                 "Laylat al-Qadr (27 Ramadan)" -> "Lailatul Qadar (27 Ramadan)"
                 "Day of Arafah (9 Dhu al-Hijjah)" -> "Hari Arafah (9 Zulhijah)"
+                "Official Vacation" -> "Cuti Resmi"
+                "Official Vacation & Festival" -> "Libur & Perayaan Resmi"
+                "Islamic Festival" -> "Hari Besar Islam"
+                "Islamic Observance" -> "Peringatan Islam"
+                "Ramadan Festival" -> "Perayaan Ramadan"
+                "Religious Festival" -> "Hari Raya Keagamaan"
+                "Official Holiday" -> "Hari Libur Resmi"
+                "National Holiday" -> "Hari Libur Nasional"
+                "Public Holiday" -> "Hari Libur Umum"
+                "Bank Holiday" -> "Libur Bank"
+                "Federal Holiday" -> "Libur Federal"
                 else -> name
             }
             "ms" -> when (name) {
@@ -872,9 +936,21 @@ object AppLocale {
                 "Day of Ashura (10 Muharram)" -> "Hari Asyura (10 Muharam)"
                 "Mawlid al-Nabi" -> "Maulidur Rasul"
                 "Al-Isra' wal-Mi'raj" -> "Israk dan Mikraj"
+                "Mid-Sha'ban (Laylat al-Bara'ah)" -> "Nisfu Syaaban"
                 "Start of Ramadan" -> "Awal Ramadan"
                 "Laylat al-Qadr (27 Ramadan)" -> "Lailatulqadar (27 Ramadan)"
                 "Day of Arafah (9 Dhu al-Hijjah)" -> "Hari Arafah (9 Zulhijah)"
+                "Official Vacation" -> "Cuti Rasmi"
+                "Official Vacation & Festival" -> "Cuti & Perayaan Rasmi"
+                "Islamic Festival" -> "Perayaan Islam"
+                "Islamic Observance" -> "Cerapan & Hari Islam"
+                "Ramadan Festival" -> "Perayaan Ramadan"
+                "Religious Festival" -> "Perayaan Agama"
+                "Official Holiday" -> "Cuti Rasmi"
+                "National Holiday" -> "Hari Kebangsaan"
+                "Public Holiday" -> "Cuti Umum"
+                "Bank Holiday" -> "Cuti Bank"
+                "Federal Holiday" -> "Cuti Persekutuan"
                 else -> name
             }
             "tr" -> when (name) {
@@ -883,9 +959,21 @@ object AppLocale {
                 "Day of Ashura (10 Muharram)" -> "Aşure Günü (10 Muharrem)"
                 "Mawlid al-Nabi" -> "Mevlid Kandili"
                 "Al-Isra' wal-Mi'raj" -> "Miraç Kandili"
+                "Mid-Sha'ban (Laylat al-Bara'ah)" -> "Berat Kandili"
                 "Start of Ramadan" -> "Ramazan Başlangıcı"
                 "Laylat al-Qadr (27 Ramadan)" -> "Kadir Gecesi (27 Ramazan)"
                 "Day of Arafah (9 Dhu al-Hijjah)" -> "Arefe Günü (9 Zilhicce)"
+                "Official Vacation" -> "Resmî Tatil"
+                "Official Vacation & Festival" -> "Resmî Tatil ve Bayram"
+                "Islamic Festival" -> "Dinî Gün / Bayram"
+                "Islamic Observance" -> "İslami Gözlem"
+                "Ramadan Festival" -> "Ramazan Etkinliği"
+                "Religious Festival" -> "Dinî Bayram"
+                "Official Holiday" -> "Resmî Tatil"
+                "National Holiday" -> "Millî Bayram"
+                "Public Holiday" -> "Resmî Tatil"
+                "Bank Holiday" -> "Banka Tatili"
+                "Federal Holiday" -> "Federal Tatil"
                 else -> name
             }
             "ur" -> when (name) {
@@ -894,9 +982,21 @@ object AppLocale {
                 "Day of Ashura (10 Muharram)" -> "یومِ عاشورہ (١٠ محرم)"
                 "Mawlid al-Nabi" -> "عید میلاد النبی ﷺ"
                 "Al-Isra' wal-Mi'raj" -> "شبِ معراج"
+                "Mid-Sha'ban (Laylat al-Bara'ah)" -> "شبِ برات"
                 "Start of Ramadan" -> "آغازِ رمضان"
                 "Laylat al-Qadr (27 Ramadan)" -> "شبِ قدر (٢٧ رمضان)"
                 "Day of Arafah (9 Dhu al-Hijjah)" -> "یومِ عرفہ (٩ ذوالحجہ)"
+                "Official Vacation" -> "سرکاری چھٹی"
+                "Official Vacation & Festival" -> "سرکاری تعطیل اور تہوار"
+                "Islamic Festival" -> "اسلامی تہوار"
+                "Islamic Observance" -> "اسلامی دن / رویتِ ہلال"
+                "Ramadan Festival" -> "رمضان کی مناسبت"
+                "Religious Festival" -> "مذہبی تہوار"
+                "Official Holiday" -> "سرکاری تعطیل"
+                "National Holiday" -> "قومی تعطیل"
+                "Public Holiday" -> "عام تعطیل"
+                "Bank Holiday" -> "بینک تعطیل"
+                "Federal Holiday" -> "وفاقی تعطیل"
                 else -> name
             }
             "fr" -> when (name) {
@@ -905,9 +1005,21 @@ object AppLocale {
                 "Day of Ashura (10 Muharram)" -> "Achoura (10 Muharram)"
                 "Mawlid al-Nabi" -> "Mawlid al-Nabi"
                 "Al-Isra' wal-Mi'raj" -> "Al-Isra wal-Mi'raj"
+                "Mid-Sha'ban (Laylat al-Bara'ah)" -> "Mi-Chaabane (Laylat al-Bara'ah)"
                 "Start of Ramadan" -> "Début du Ramadan"
                 "Laylat al-Qadr (27 Ramadan)" -> "Laylat al-Qadr (27 Ramadan)"
                 "Day of Arafah (9 Dhu al-Hijjah)" -> "Jour d'Arafah (9 Dhu al-Hijjah)"
+                "Official Vacation" -> "Congé officiel"
+                "Official Vacation & Festival" -> "Congé et fête officielle"
+                "Islamic Festival" -> "Fête islamique"
+                "Islamic Observance" -> "Observation islamique"
+                "Ramadan Festival" -> "Fête du Ramadan"
+                "Religious Festival" -> "Fête religieuse"
+                "Official Holiday" -> "Jour férié officiel"
+                "National Holiday" -> "Fête nationale"
+                "Public Holiday" -> "Jour férié"
+                "Bank Holiday" -> "Jour férié bancaire"
+                "Federal Holiday" -> "Jour férié fédéral"
                 else -> name
             }
             "ru" -> when (name) {
@@ -916,9 +1028,21 @@ object AppLocale {
                 "Day of Ashura (10 Muharram)" -> "День Ашура (10 Мухаррам)"
                 "Mawlid al-Nabi" -> "Мавлид ан-Наби"
                 "Al-Isra' wal-Mi'raj" -> "Ночь Исра и Мирадж"
+                "Mid-Sha'ban (Laylat al-Bara'ah)" -> "Ночь Бараат (15 Шаабан)"
                 "Start of Ramadan" -> "Начало Рамадана"
                 "Laylat al-Qadr (27 Ramadan)" -> "Ночь аль-Кадр (27 Рамадан)"
                 "Day of Arafah (9 Dhu al-Hijjah)" -> "День Арафа (9 Зуль-хиджа)"
+                "Official Vacation" -> "Официальный отпуск"
+                "Official Vacation & Festival" -> "Официальный праздник"
+                "Islamic Festival" -> "Исламский праздник"
+                "Islamic Observance" -> "Исламская дата / Хиджра"
+                "Ramadan Festival" -> "Праздник Рамадана"
+                "Religious Festival" -> "Религиозный праздник"
+                "Official Holiday" -> "Официальный выходной"
+                "National Holiday" -> "Национальный праздник"
+                "Public Holiday" -> "Государственный праздник"
+                "Bank Holiday" -> "Банковский выходной"
+                "Federal Holiday" -> "Федеральный праздник"
                 else -> name
             }
             else -> name
@@ -960,6 +1084,14 @@ object AppLocale {
             "Alarm & Tone" to "Alarm & Nada",
             "Timing, stop code, chimes" to "Waktu, kode henti, nada",
             "Holidays" to "Hari Libur",
+            "Holiday and Festival" to "Hari Libur & Festival",
+            "Next 3 months holidays, vacations & AI updates" to "Hari libur, festival & kalender Hijriah",
+            "Holiday and Festival (Next 3 Months)" to "Hari Libur & Festival (3 Bulan Ke Depan)",
+            "Check Updates Now" to "Periksa Pembaruan",
+            "No upcoming holidays or festivals in the next 3 months." to "Tidak ada hari libur atau festival dalam 3 bulan ke depan.",
+            "National Vacation Shifted" to "Libur Nasional Digeser",
+            "Highlight" to "Sorot",
+            "Remove highlight" to "Hapus sorotan",
             "Public dates & Hijri calendar" to "Tanggal resmi & kalender Hijriah",
             "Sync Clock" to "Sinkron Jam",
             "Update exact internet time" to "Perbarui waktu akurat internet",
@@ -1140,6 +1272,14 @@ object AppLocale {
             "Alarm & Tone" to "Penggera & Nada",
             "Timing, stop code, chimes" to "Masa, kod henti, nada",
             "Holidays" to "Cuti Umum",
+            "Holiday and Festival" to "Cuti Umum & Festival",
+            "Next 3 months holidays, vacations & AI updates" to "Cuti, festival & kalendar Hijrah",
+            "Holiday and Festival (Next 3 Months)" to "Cuti Umum & Festival (3 Bulan Hadapan)",
+            "Check Updates Now" to "Semak Kemas Kini",
+            "No upcoming holidays or festivals in the next 3 months." to "Tiada cuti atau festival dalam 3 bulan akan datang.",
+            "National Vacation Shifted" to "Cuti Kebangsaan Dialihkan",
+            "Highlight" to "Sorot",
+            "Remove highlight" to "Padamkan sorotan",
             "Public dates & Hijri calendar" to "Tarikh rasmi & kalendar Hijrah",
             "Sync Clock" to "Selaras Jam",
             "Update exact internet time" to "Kemas kini masa internet tepat",
@@ -1319,6 +1459,14 @@ object AppLocale {
             "Alarm & Tone" to "Alarm ve Ses",
             "Timing, stop code, chimes" to "Süre, durdurma kodu, zil",
             "Holidays" to "Tatiller",
+            "Holiday and Festival" to "Tatiller ve Festivaller",
+            "Next 3 months holidays, vacations & AI updates" to "Resmi tatiller, festivaller ve Hicri takvim",
+            "Holiday and Festival (Next 3 Months)" to "Tatil ve Festival (Gelecek 3 Ay)",
+            "Check Updates Now" to "Şimdi Güncelle",
+            "No upcoming holidays or festivals in the next 3 months." to "Önümüzdeki 3 ayda tatil veya festival yok.",
+            "National Vacation Shifted" to "Resmî Tatil Kaydırıldı",
+            "Highlight" to "Vurgu",
+            "Remove highlight" to "Vurguyu kaldır",
             "Public dates & Hijri calendar" to "Resmî günler ve Hicri takvim",
             "Sync Clock" to "Saati Eşitle",
             "Update exact internet time" to "İnternet saatini güncelle",
@@ -1498,6 +1646,14 @@ object AppLocale {
             "Alarm & Tone" to "الارم اور نغمہ",
             "Timing, stop code, chimes" to "اوقات، اسٹاپ کوڈ، گھنٹی",
             "Holidays" to "تعطیلات",
+            "Holiday and Festival" to "تعطیلات اور تہوار",
+            "Next 3 months holidays, vacations & AI updates" to "عام تعطیلات، تہوار اور ہجری تقویم",
+            "Holiday and Festival (Next 3 Months)" to "تعطیلات اور تہوار (آئندہ 3 ماہ)",
+            "Check Updates Now" to "ابھی اپڈیٹ چیک کریں",
+            "No upcoming holidays or festivals in the next 3 months." to "آئندہ 3 ماہ میں کوئی تعطیل یا تہوار نہیں ہے۔",
+            "National Vacation Shifted" to "قومی تعطیل تبدیل ہوئی",
+            "Highlight" to "نمایاں کریں",
+            "Remove highlight" to "ہائی لائٹ ختم کریں",
             "Public dates & Hijri calendar" to "سرکاری ایام اور ہجری تقویم",
             "Sync Clock" to "گھڑی ہم آہنگ کریں",
             "Update exact internet time" to "انٹرنیٹ کا درست وقت اپ ڈیٹ کریں",
@@ -1677,6 +1833,14 @@ object AppLocale {
             "Alarm & Tone" to "Alarme & Son",
             "Timing, stop code, chimes" to "Délai, code d'arrêt, sons",
             "Holidays" to "Jours fériés",
+            "Holiday and Festival" to "Jours fériés et fêtes",
+            "Next 3 months holidays, vacations & AI updates" to "Jours fériés, fêtes & calendrier",
+            "Holiday and Festival (Next 3 Months)" to "Jours fériés et fêtes (3 prochains mois)",
+            "Check Updates Now" to "Vérifier maintenant",
+            "No upcoming holidays or festivals in the next 3 months." to "Aucun jour férié ou fête dans les 3 prochains mois.",
+            "National Vacation Shifted" to "Congé national déplacé",
+            "Highlight" to "Surligner",
+            "Remove highlight" to "Supprimer le surlignage",
             "Public dates & Hijri calendar" to "Jours fériés et calendrier hégirien",
             "Sync Clock" to "Synchro Horloge",
             "Update exact internet time" to "Actualiser l'heure atomique",
@@ -1856,6 +2020,14 @@ object AppLocale {
             "Alarm & Tone" to "Будильник и звук",
             "Timing, stop code, chimes" to "Время, код сброса, мелодии",
             "Holidays" to "Праздники",
+            "Holiday and Festival" to "Праздники и фестивали",
+            "Next 3 months holidays, vacations & AI updates" to "Праздники, фестивали и календарь Хиджры",
+            "Holiday and Festival (Next 3 Months)" to "Праздники и фестивали (3 месяца)",
+            "Check Updates Now" to "Проверить сейчас",
+            "No upcoming holidays or festivals in the next 3 months." to "В ближайшие 3 месяца праздников нет.",
+            "National Vacation Shifted" to "Выходной перенесён",
+            "Highlight" to "Выделение",
+            "Remove highlight" to "Удалить выделение",
             "Public dates & Hijri calendar" to "Даты и календарь Хиджры",
             "Sync Clock" to "Синхр. часов",
             "Update exact internet time" to "Обновить точное время",
@@ -2414,6 +2586,26 @@ class VectorIconView(
                 canvas.drawLine(20.5f, 3.5f, 14f, 10f, strokePaint)
                 canvas.drawLine(3.5f, 20.5f, 10f, 14f, strokePaint)
             }
+            "sparkles" -> {
+                p.moveTo(12f, 3f)
+                p.lineTo(13.9f, 8.6f); p.lineTo(19.5f, 10.5f)
+                p.lineTo(13.9f, 12.4f); p.lineTo(12f, 18f)
+                p.lineTo(10.1f, 12.4f); p.lineTo(4.5f, 10.5f)
+                p.lineTo(10.1f, 8.6f); p.close()
+                canvas.drawPath(p, strokePaint)
+                canvas.drawLine(18.5f, 3.5f, 18.5f, 6.5f, strokePaint)
+                canvas.drawLine(17f, 5f, 20f, 5f, strokePaint)
+                canvas.drawLine(5.5f, 17f, 5.5f, 20f, strokePaint)
+                canvas.drawLine(4f, 18.5f, 7f, 18.5f, strokePaint)
+            }
+            "pin" -> {
+                canvas.drawLine(12f, 17f, 12f, 22f, strokePaint)
+                p.moveTo(5f, 17f); p.lineTo(19f, 17f)
+                p.lineTo(17f, 11f); p.lineTo(17f, 5f)
+                p.lineTo(18.5f, 3.5f); p.lineTo(5.5f, 3.5f)
+                p.lineTo(7f, 5f); p.lineTo(7f, 11f); p.close()
+                canvas.drawPath(p, strokePaint)
+            }
             else -> {
                 canvas.drawCircle(12f, 12f, 7f, strokePaint)
             }
@@ -2918,7 +3110,14 @@ object TonePreviewPlayer {
                     .build()
                 mediaPlayer = MediaPlayer().apply {
                     setAudioAttributes(attrs)
-                    setDataSource(context, Uri.parse(uriStr))
+                    if (uriStr.startsWith("asset://")) {
+                        val assetName = uriStr.removePrefix("asset://").trimStart('/')
+                        val afd = context.assets.openFd(assetName)
+                        setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                        afd.close()
+                    } else {
+                        setDataSource(context, Uri.parse(uriStr))
+                    }
                     prepare()
                     setVolume(gain, gain)
                     setOnCompletionListener { onEnded() }

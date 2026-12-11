@@ -63,7 +63,7 @@ object AlexandriaSchedule {
     )
 
     private val KNOWN_CITIES = listOf(
-        CityCoord(listOf("alexandria", "alex", "اسكندرية", "الإسكندرية"), "Alexandria, Egypt", 31.2001, 29.9187, "Africa/Cairo", true),
+        CityCoord(listOf("alexandria", "alex", "اسكندرية", "الإسكندرية"), "Alexandria, Egypt", 31.205753, 29.924526, "Africa/Cairo", true),
         CityCoord(listOf("cairo", "cario", "al qahirah", "القاهرة"), "Cairo, Egypt", 30.0444, 31.2357, "Africa/Cairo", true),
         CityCoord(listOf("giza", "الجيزة"), "Giza, Egypt", 30.0131, 31.2089, "Africa/Cairo", true),
         CityCoord(listOf("luxor", "الأقصر"), "Luxor, Egypt", 25.6872, 32.6396, "Africa/Cairo", true),
@@ -148,20 +148,35 @@ object AlexandriaSchedule {
             .apply()
     }
 
+    private const val KEY_MODEL_VER = "calc_model_ver"
+    private const val CURRENT_MODEL_VER = 3
+
     fun ensureDefaultSchedule(context: Context, internetNowMs: Long) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (!prefs.getString(KEY_WEEK_JSON, null).isNullOrEmpty()) return
-        val alex = KNOWN_CITIES.first()
-        saveCalculatedOfflineWeek(prefs, alex.displayName, alex.lat, alex.lng, alex.tzId, true, internetNowMs)
+        if (!prefs.getString(KEY_WEEK_JSON, null).isNullOrEmpty() && prefs.getInt(KEY_MODEL_VER, 0) >= CURRENT_MODEL_VER) return
+        val existingPlace = prefs.getString(KEY_PLACE_NAME, null)
+        val known = if (!existingPlace.isNullOrEmpty()) matchKnownCity(existingPlace) else null
+        val coord = known ?: KNOWN_CITIES.first()
+        saveCalculatedOfflineWeek(
+            prefs,
+            if (!existingPlace.isNullOrEmpty()) existingPlace else coord.displayName,
+            known?.lat ?: prefs.getFloat(KEY_LAT, coord.lat.toFloat()).toDouble(),
+            known?.lng ?: prefs.getFloat(KEY_LNG, coord.lng.toFloat()).toDouble(),
+            prefs.getString(KEY_PLACE_TZ, coord.tzId) ?: coord.tzId,
+            prefs.getBoolean(KEY_IS_EGYPT, coord.isEgypt),
+            internetNowMs
+        )
     }
 
     fun syncWeek(context: Context, internetNowMs: Long, placeInput: String? = null, force: Boolean = false): Boolean {
         val rawPlace = (placeInput ?: savedPlaceName(context)).trim().ifEmpty { "Alexandria, Egypt" }
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val known = matchKnownCity(rawPlace)
-        val targetQuery = known?.displayName ?: rawPlace
+        val resolvedCoord = known ?: runCatching { geocodeCity(rawPlace) }.getOrNull()
+        val targetQuery = resolvedCoord?.displayName ?: rawPlace
 
-        if (!force &&
+        val modelOutdated = prefs.getInt(KEY_MODEL_VER, 0) < CURRENT_MODEL_VER
+        if (!force && !modelOutdated &&
             prefs.getString(KEY_PLACE_NAME, null).equals(targetQuery, ignoreCase = true) &&
             !prefs.getString(KEY_WEEK_JSON, null).isNullOrEmpty() &&
             internetNowMs - prefs.getLong(KEY_LAST_SYNC_MS, 0L) < 7 * 24 * 3600_000L
@@ -169,15 +184,13 @@ object AlexandriaSchedule {
             return true
         }
 
-        // 1) Try fast Aladhan calendar fetch (single request per month)
-        val liveOk = runCatching { fetchAladhanWeek(prefs, targetQuery, known, internetNowMs) }.getOrDefault(false)
+        // 1) Try fast Aladhan calendar fetch (single request per month, method=5 EGAS for Egypt)
+        val liveOk = runCatching { fetchAladhanWeek(prefs, targetQuery, resolvedCoord, internetNowMs) }.getOrDefault(false)
         if (liveOk) return true
 
-        // 2) Try Open-Meteo geocoding + local astronomical formula for unknown cities
-        val geocoded = if (known == null) runCatching { geocodeCity(targetQuery) }.getOrNull() else null
-        val coord = known ?: geocoded
-        if (coord != null) {
-            saveCalculatedOfflineWeek(prefs, coord.displayName, coord.lat, coord.lng, coord.tzId, coord.isEgypt, internetNowMs)
+        // 2) Local astronomical formula matching EGAS
+        if (resolvedCoord != null) {
+            saveCalculatedOfflineWeek(prefs, resolvedCoord.displayName, resolvedCoord.lat, resolvedCoord.lng, resolvedCoord.tzId, resolvedCoord.isEgypt, internetNowMs)
             return true
         }
 
@@ -285,8 +298,8 @@ object AlexandriaSchedule {
 
         if (out.length() == 0) return false
 
-        val targetLat = known?.lat ?: firstMeta.optDouble("latitude", 31.2001)
-        val targetLng = known?.lng ?: firstMeta.optDouble("longitude", 29.9187)
+        val targetLat = known?.lat ?: firstMeta.optDouble("latitude", 31.205753)
+        val targetLng = known?.lng ?: firstMeta.optDouble("longitude", 29.924526)
 
         prefs.edit()
             .putString(KEY_PLACE_NAME, targetPlace)
@@ -299,6 +312,7 @@ object AlexandriaSchedule {
             .putString(KEY_HIJRI, todayHijri)
             .putString(KEY_METHOD, methodName)
             .putLong(KEY_LAST_SYNC_MS, internetNowMs)
+            .putInt(KEY_MODEL_VER, CURRENT_MODEL_VER)
             .apply()
         return true
     }
@@ -366,6 +380,8 @@ object AlexandriaSchedule {
             if (offset == 0) firstSunrise = res.second
         }
         val method = if (isEgypt) "Egyptian General Authority of Survey" else "Muslim World League"
+        val cc = NativeHolidays.countryCode(placeName, tzId)
+        val hijriStr = NativeHolidays.formatHijriForEpochMs(internetNowMs, tzId, false, cc)
         prefs.edit()
             .putString(KEY_PLACE_NAME, placeName)
             .putString(KEY_PLACE_TZ, tzId)
@@ -374,9 +390,10 @@ object AlexandriaSchedule {
             .putBoolean(KEY_IS_EGYPT, isEgypt)
             .putString(KEY_WEEK_JSON, out.toString())
             .putString(KEY_SUNRISE, firstSunrise)
-            .putString(KEY_HIJRI, "Offline Astronomical Schedule")
+            .putString(KEY_HIJRI, hijriStr)
             .putString(KEY_METHOD, method)
             .putLong(KEY_LAST_SYNC_MS, internetNowMs)
+            .putInt(KEY_MODEL_VER, CURRENT_MODEL_VER)
             .apply()
     }
 
@@ -439,7 +456,7 @@ object AlexandriaSchedule {
 
         val fajrH = dhuhr - sunAngleHours(fajrAngle)
         val sunriseH = dhuhr - sunAngleHours(0.833)
-        val dhuhrH = dhuhr + (1.0 / 60.0)
+        val dhuhrH = dhuhr
         val asrH = dhuhr + asrHours()
         val maghribH = dhuhr + sunAngleHours(0.833)
         val ishaH = dhuhr + sunAngleHours(ishaAngle)
@@ -547,8 +564,8 @@ object AlexandriaSchedule {
             }
         }
 
-        val lat = prefs.getFloat(KEY_LAT, 31.2001f).toDouble()
-        val lng = prefs.getFloat(KEY_LNG, 29.9187f).toDouble()
+        val lat = prefs.getFloat(KEY_LAT, 31.205753f).toDouble()
+        val lng = prefs.getFloat(KEY_LNG, 29.924526f).toDouble()
         val isEgypt = prefs.getBoolean(KEY_IS_EGYPT, tzId == "Africa/Cairo")
         val calcObj = runCatching { computeAstronomicalDay(dateKey, lat, lng, tz, isEgypt).first }.getOrNull()
             ?: return null

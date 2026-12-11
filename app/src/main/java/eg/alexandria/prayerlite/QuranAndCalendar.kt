@@ -59,7 +59,8 @@ data class HolidayItem(
     val dateKey: String,
     val name: String,
     val category: String,
-    val isVacation: Boolean
+    val isVacation: Boolean,
+    val shiftedFromDateKey: String = ""
 )
 
 data class PinnedReminder(
@@ -72,6 +73,15 @@ data class PinnedReminder(
 data class HijriParts(val day: Int, val month: Int, val year: Int, val monthName: String, val label: String)
 
 object NativeHolidays {
+    @Volatile
+    private var appContext: Context? = null
+
+    fun init(ctx: Context) {
+        if (appContext == null) {
+            appContext = ctx.applicationContext
+        }
+    }
+
     private val HIJRI_MONTHS = arrayOf(
         "Muharram", "Safar", "Rabi al-Awwal", "Rabi al-Thani",
         "Jumada al-Ula", "Jumada al-Thani", "Rajab", "Sha'ban",
@@ -82,7 +92,10 @@ object NativeHolidays {
         "جمادى الأولى", "جمادى الآخرة", "رجب", "شعبان",
         "رمضان", "شوال", "ذو القعدة", "ذو الحجة"
     )
-    private val ISLAMIC_MAJORITY = setOf("EG", "SA", "AE", "TR", "PK", "ID", "MY", "MA", "DZ", "TN", "JO", "KW", "QA", "BH", "OM")
+    private val ISLAMIC_MAJORITY = setOf(
+        "EG", "SA", "AE", "KW", "QA", "BH", "OM", "JO", "LB",
+        "MA", "DZ", "TN", "IQ", "PS", "SD", "LY", "TR", "PK", "ID", "MY", "BD"
+    )
     private val COUNTRY_NAMES = mapOf(
         "EG" to "Egypt",
         "SA" to "Saudi Arabia",
@@ -177,7 +190,25 @@ object NativeHolidays {
         }
     }
 
-    fun hijriPartsForYmd(y: Int, m: Int, d: Int, ar: Boolean = false): HijriParts {
+    private fun calcTabularHijri(y: Int, m: Int, d: Int): Triple<Int, Int, Int> {
+        var yy = y
+        var mm = m
+        if (mm < 3) { yy -= 1; mm += 12 }
+        val a = yy / 100
+        val b = 2 - a + a / 4
+        val jd = (365.25 * (yy + 4716)).toInt() + (30.6001 * (mm + 1)).toInt() + d + b - 1524
+        var l = jd - 1948440 + 10632
+        val n = (l - 1) / 10631
+        l = l - 10631 * n + 354
+        val j = ((10985 - l) / 5316) * ((50 * l) / 17719) + (l / 5670) * ((43 * l) / 15238)
+        l = l - ((30 - j) / 15) * ((17719 * j) / 50) - (j / 16) * ((15238 * j) / 43) + 29
+        val hm = (24 * l) / 709
+        val hd = l - (709 * hm) / 24
+        val hy = 30 * n + j - 30
+        return Triple(hy, hm.coerceIn(1, 12), hd.coerceIn(1, 30))
+    }
+
+    private fun rawIcuOrTabularHijri(y: Int, m: Int, d: Int): Triple<Int, Int, Int> {
         val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
             clear()
             set(y, m - 1, d, 12, 0, 0)
@@ -188,19 +219,68 @@ object NativeHolidays {
         }
         val hy = cal.get(IcuCalendar.YEAR)
         val hm = (cal.get(IcuCalendar.MONTH) + 1).coerceIn(1, 12)
-        val hd = cal.get(IcuCalendar.DAY_OF_MONTH)
+        val hd = cal.get(IcuCalendar.DAY_OF_MONTH).coerceIn(1, 30)
+        return if (hy in 1350..1650) Triple(hy, hm, hd) else calcTabularHijri(y, m, d)
+    }
+
+    private fun parseYmdEpochDays(dk: String): Long? {
+        val p = dk.split("-")
+        if (p.size != 3) return null
+        val y = p[0].toIntOrNull() ?: return null
+        val m = p[1].toIntOrNull() ?: return null
+        val d = p[2].toIntOrNull() ?: return null
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear(); set(y, m - 1, d, 12, 0, 0)
+        }
+        return cal.timeInMillis / 86_400_000L
+    }
+
+    fun hijriPartsForYmd(y: Int, m: Int, d: Int, ar: Boolean = false, cc: String = "EG"): HijriParts {
+        var dayShift = 0
+        val ctx = appContext
+        val normCc = cc.uppercase(Locale.US).ifEmpty { "EG" }
+        val dk = String.format(Locale.US, "%04d-%02d-%02d", y, m, d)
+        if (ctx != null) {
+            val adjPrefs = ctx.getSharedPreferences("alex_hijri_adjustments", Context.MODE_PRIVATE)
+            dayShift = adjPrefs.getInt("day_offset_" + normCc, 0).coerceIn(-2, 2)
+            val startDk = adjPrefs.getString("start_dk_" + normCc, "") ?: ""
+            val startHy = adjPrefs.getInt("start_hy_" + normCc, 0)
+            val startHm = adjPrefs.getInt("start_hm_" + normCc, 0)
+            if (startDk.length == 10 && startHy in 1350..1650 && startHm in 1..12) {
+                val targetDays = parseYmdEpochDays(dk)
+                val startDays = parseYmdEpochDays(startDk)
+                if (targetDays != null && startDays != null) {
+                    val delta = (targetDays - startDays).toInt()
+                    if (delta in 0..29) {
+                        val hd = delta + 1
+                        val mName = hijriMonthName(startHm, ar)
+                        val label = hd.toString() + " " + mName + " " + startHy + hijriSuffix(ar)
+                        return HijriParts(hd, startHm, startHy, mName, label)
+                    }
+                }
+            }
+        }
+        val adjCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear(); set(y, m - 1, d, 12, 0, 0)
+            if (dayShift != 0) add(Calendar.DAY_OF_MONTH, dayShift)
+        }
+        val (hy, hm, hd) = rawIcuOrTabularHijri(
+            adjCal.get(Calendar.YEAR),
+            adjCal.get(Calendar.MONTH) + 1,
+            adjCal.get(Calendar.DAY_OF_MONTH)
+        )
         val mName = hijriMonthName(hm, ar)
         val label = hd.toString() + " " + mName + " " + hy + hijriSuffix(ar)
         return HijriParts(hd, hm, hy, mName, label)
     }
 
-    fun formatHijriForEpochMs(utcMs: Long, tzId: String, ar: Boolean = false): String {
+    fun formatHijriForEpochMs(utcMs: Long, tzId: String, ar: Boolean = false, cc: String = "EG"): String {
         val localFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
             timeZone = TimeZone.getTimeZone(tzId.ifEmpty { "Africa/Cairo" })
         }
         val parts = localFmt.format(Date(utcMs)).split("-")
         if (parts.size != 3) return ""
-        return hijriPartsForYmd(parts[0].toInt(), parts[1].toInt(), parts[2].toInt(), ar).label
+        return hijriPartsForYmd(parts[0].toInt(), parts[1].toInt(), parts[2].toInt(), ar, cc).label
     }
 
     private fun orthodoxEasterDateKey(yr: Int): String {
@@ -221,6 +301,45 @@ object NativeHolidays {
         }.format(cal.time)
     }
 
+    private fun westernEasterDateKey(yr: Int): String {
+        val a = yr % 19
+        val b = yr / 100
+        val c = yr % 100
+        val d = b / 4
+        val e = b % 4
+        val f = (b + 8) / 25
+        val g = (b - f + 1) / 3
+        val h = (19 * a + b - d - g + 15) % 30
+        val i = c / 4
+        val k = c % 4
+        val l = (32 + 2 * e + 2 * i - h - k) % 7
+        val m = (a + 11 * h + 22 * l) / 451
+        val month = (h + l - 7 * m + 114) / 31
+        val day = ((h + l - 7 * m + 114) % 31) + 1
+        return String.format(Locale.US, "%04d-%02d-%02d", yr, month, day)
+    }
+
+    private fun nthWeekdayOfMonth(yr: Int, month: Int, dowSun0: Int, nth: Int): String {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear(); set(yr, month - 1, 1, 12, 0, 0)
+        }
+        val firstDow = cal.get(Calendar.DAY_OF_WEEK) - 1
+        val offset = (dowSun0 - firstDow + 7) % 7
+        val day = 1 + offset + (nth - 1) * 7
+        return String.format(Locale.US, "%04d-%02d-%02d", yr, month, day)
+    }
+
+    private fun lastWeekdayOfMonth(yr: Int, month: Int, dowSun0: Int): String {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear(); set(yr, month - 1, 1, 12, 0, 0)
+        }
+        val lastDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        cal.set(Calendar.DAY_OF_MONTH, lastDay)
+        val lastDow = cal.get(Calendar.DAY_OF_WEEK) - 1
+        val back = (lastDow - dowSun0 + 7) % 7
+        return String.format(Locale.US, "%04d-%02d-%02d", yr, month, lastDay - back)
+    }
+
     private fun shiftDateKey(dk: String, deltaDays: Int): String {
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
@@ -234,10 +353,11 @@ object NativeHolidays {
     }
 
     fun holidaysForYear(cc: String, yr: Int): List<HolidayItem> {
+        val normCc = cc.uppercase(Locale.US)
         val out = ArrayList<HolidayItem>()
         fun ymd(m: Int, d: Int): String = String.format(Locale.US, "%04d-%02d-%02d", yr, m, d)
 
-        when (cc) {
+        when (normCc) {
             "EG" -> {
                 val ce = orthodoxEasterDateKey(yr)
                 out.add(HolidayItem(ymd(1, 7), "Coptic Christmas Day", "Official Vacation", true))
@@ -257,7 +377,7 @@ object NativeHolidays {
             }
             "AE" -> {
                 out.add(HolidayItem(ymd(1, 1), "New Year's Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(11, 30), "Commemoration Day", "Official Vacation", true))
+                out.add(HolidayItem(ymd(11, 30), "Commemoration Day", "National Observance", false))
                 out.add(HolidayItem(ymd(12, 2), "UAE National Day", "Official Vacation", true))
                 out.add(HolidayItem(ymd(12, 3), "UAE National Day Holiday", "Official Vacation", true))
             }
@@ -271,34 +391,53 @@ object NativeHolidays {
                 out.add(HolidayItem(ymd(10, 29), "Republic Day", "Official Vacation", true))
             }
             "GB" -> {
-                out.add(HolidayItem(ymd(1, 1), "New Year's Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(12, 25), "Christmas Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(12, 26), "Boxing Day", "Official Vacation", true))
+                val easter = westernEasterDateKey(yr)
+                out.add(HolidayItem(ymd(1, 1), "New Year's Day", "Bank Holiday", true))
+                out.add(HolidayItem(shiftDateKey(easter, -2), "Good Friday", "Bank Holiday", true))
+                out.add(HolidayItem(shiftDateKey(easter, 1), "Easter Monday", "Bank Holiday", true))
+                out.add(HolidayItem(nthWeekdayOfMonth(yr, 5, 1, 1), "Early May Bank Holiday", "Bank Holiday", true))
+                out.add(HolidayItem(lastWeekdayOfMonth(yr, 5, 1), "Spring Bank Holiday", "Bank Holiday", true))
+                out.add(HolidayItem(lastWeekdayOfMonth(yr, 8, 1), "Summer Bank Holiday", "Bank Holiday", true))
+                out.add(HolidayItem(ymd(12, 25), "Christmas Day", "Bank Holiday", true))
+                out.add(HolidayItem(ymd(12, 26), "Boxing Day", "Bank Holiday", true))
             }
             "US" -> {
-                out.add(HolidayItem(ymd(1, 1), "New Year's Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(6, 19), "Juneteenth National Independence Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(7, 4), "Independence Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(11, 11), "Veterans Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(12, 25), "Christmas Day", "Official Vacation", true))
+                out.add(HolidayItem(ymd(1, 1), "New Year's Day", "Federal Holiday", true))
+                out.add(HolidayItem(nthWeekdayOfMonth(yr, 1, 1, 3), "Martin Luther King Jr. Day", "Federal Holiday", true))
+                out.add(HolidayItem(nthWeekdayOfMonth(yr, 2, 1, 3), "Presidents' Day", "Federal Holiday", true))
+                out.add(HolidayItem(lastWeekdayOfMonth(yr, 5, 1), "Memorial Day", "Federal Holiday", true))
+                out.add(HolidayItem(ymd(6, 19), "Juneteenth National Independence Day", "Federal Holiday", true))
+                out.add(HolidayItem(ymd(7, 4), "Independence Day", "Federal Holiday", true))
+                out.add(HolidayItem(nthWeekdayOfMonth(yr, 9, 1, 1), "Labor Day", "Federal Holiday", true))
+                out.add(HolidayItem(ymd(11, 11), "Veterans Day", "Federal Holiday", true))
+                out.add(HolidayItem(nthWeekdayOfMonth(yr, 11, 4, 4), "Thanksgiving Day", "Federal Holiday", true))
+                out.add(HolidayItem(ymd(12, 25), "Christmas Day", "Federal Holiday", true))
             }
             "FR" -> {
-                out.add(HolidayItem(ymd(1, 1), "New Year's Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(5, 1), "Labour Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(5, 8), "Victory in Europe Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(7, 14), "Bastille Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(11, 11), "Armistice Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(12, 25), "Christmas Day", "Official Vacation", true))
+                val easter = westernEasterDateKey(yr)
+                out.add(HolidayItem(ymd(1, 1), "New Year's Day", "Official Holiday", true))
+                out.add(HolidayItem(shiftDateKey(easter, 1), "Easter Monday", "Official Holiday", true))
+                out.add(HolidayItem(ymd(5, 1), "Labour Day", "Official Holiday", true))
+                out.add(HolidayItem(ymd(5, 8), "Victory in Europe Day", "Official Holiday", true))
+                out.add(HolidayItem(shiftDateKey(easter, 39), "Ascension Day", "Official Holiday", true))
+                out.add(HolidayItem(ymd(7, 14), "Bastille Day", "Official Holiday", true))
+                out.add(HolidayItem(ymd(8, 15), "Assumption Day", "Official Holiday", true))
+                out.add(HolidayItem(ymd(11, 1), "All Saints' Day", "Official Holiday", true))
+                out.add(HolidayItem(ymd(11, 11), "Armistice Day", "Official Holiday", true))
+                out.add(HolidayItem(ymd(12, 25), "Christmas Day", "Official Holiday", true))
             }
             "JP" -> {
-                out.add(HolidayItem(ymd(1, 1), "New Year's Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(2, 11), "National Foundation Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(2, 23), "Emperor's Birthday", "Official Vacation", true))
-                out.add(HolidayItem(ymd(4, 29), "Showa Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(5, 3), "Constitution Memorial Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(5, 5), "Children's Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(11, 3), "Culture Day", "Official Vacation", true))
-                out.add(HolidayItem(ymd(11, 23), "Labour Thanksgiving Day", "Official Vacation", true))
+                out.add(HolidayItem(ymd(1, 1), "New Year's Day", "National Holiday", true))
+                out.add(HolidayItem(nthWeekdayOfMonth(yr, 1, 1, 2), "Coming of Age Day", "National Holiday", true))
+                out.add(HolidayItem(ymd(2, 11), "National Foundation Day", "National Holiday", true))
+                out.add(HolidayItem(ymd(2, 23), "Emperor's Birthday", "National Holiday", true))
+                out.add(HolidayItem(ymd(4, 29), "Showa Day", "National Holiday", true))
+                out.add(HolidayItem(ymd(5, 3), "Constitution Memorial Day", "National Holiday", true))
+                out.add(HolidayItem(ymd(5, 4), "Greenery Day", "National Holiday", true))
+                out.add(HolidayItem(ymd(5, 5), "Children's Day", "National Holiday", true))
+                out.add(HolidayItem(ymd(8, 11), "Mountain Day", "National Holiday", true))
+                out.add(HolidayItem(ymd(11, 3), "Culture Day", "National Holiday", true))
+                out.add(HolidayItem(ymd(11, 23), "Labour Thanksgiving Day", "National Holiday", true))
             }
             else -> {
                 out.add(HolidayItem(ymd(1, 1), "New Year's Day", "Official Vacation", true))
@@ -306,7 +445,7 @@ object NativeHolidays {
             }
         }
 
-        val islVac = ISLAMIC_MAJORITY.contains(cc)
+        val islVac = ISLAMIC_MAJORITY.contains(normCc)
         val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
             clear()
             set(yr, Calendar.JANUARY, 1, 12, 0, 0)
@@ -317,17 +456,22 @@ object NativeHolidays {
             val m = cal.get(Calendar.MONTH) + 1
             val d = cal.get(Calendar.DAY_OF_MONTH)
             val dk = String.format(Locale.US, "%04d-%02d-%02d", y, m, d)
-            val h = hijriPartsForYmd(y, m, d)
+            val h = hijriPartsForYmd(y, m, d, false, normCc)
+            if (h.day == 29) {
+                val nextMonthEn = HIJRI_MONTHS[h.month % 12]
+                out.add(HolidayItem(dk, "Moon Sighting Observation ($nextMonthEn Crescent)", "Islamic Observance", false))
+            }
             when {
                 h.month == 1 && h.day == 1 -> out.add(HolidayItem(dk, "Islamic New Year (1 Muharram)", if (islVac) "Official Vacation" else "Islamic Festival", islVac))
                 h.month == 1 && h.day == 10 -> out.add(HolidayItem(dk, "Day of Ashura (10 Muharram)", "Islamic Festival", false))
                 h.month == 3 && h.day == 12 -> out.add(HolidayItem(dk, "Mawlid al-Nabi", if (islVac) "Official Vacation" else "Islamic Festival", islVac))
                 h.month == 7 && h.day == 27 -> out.add(HolidayItem(dk, "Al-Isra' wal-Mi'raj", "Islamic Festival", false))
-                h.month == 9 && h.day == 1 -> out.add(HolidayItem(dk, "Start of Ramadan", "Islamic Festival", false))
+                h.month == 8 && h.day == 15 -> out.add(HolidayItem(dk, "Mid-Sha'ban (Laylat al-Bara'ah)", "Islamic Festival", false))
+                h.month == 9 && h.day == 1 -> out.add(HolidayItem(dk, "Start of Ramadan", "Ramadan Festival", false))
                 h.month == 9 && h.day == 27 -> out.add(HolidayItem(dk, "Laylat al-Qadr (27 Ramadan)", "Islamic Festival", false))
                 h.month == 10 && h.day in 1..3 -> out.add(HolidayItem(dk, "Eid Al-Fitr (Day " + h.day + ")", if (islVac) "Official Vacation" else "Islamic Festival", islVac))
                 h.month == 12 && h.day == 9 -> out.add(HolidayItem(dk, "Day of Arafah (9 Dhu al-Hijjah)", if (islVac) "Official Vacation" else "Islamic Festival", islVac))
-                h.month == 12 && h.day in 10..12 -> out.add(HolidayItem(dk, "Eid Al-Adha (Day " + (h.day - 9) + ")", if (islVac) "Official Vacation" else "Islamic Festival", islVac))
+                h.month == 12 && h.day in 10..13 -> out.add(HolidayItem(dk, "Eid Al-Adha (Day " + (h.day - 9) + ")", if (islVac) "Official Vacation" else "Islamic Festival", islVac))
             }
             cal.add(Calendar.DAY_OF_MONTH, 1)
         }
@@ -335,10 +479,46 @@ object NativeHolidays {
         return out.sortedBy { it.dateKey }
     }
 
+    fun getCachedPublicHolidays(ctx: Context, cc: String, yr: Int): List<HolidayItem> {
+        val normCc = cc.uppercase(Locale.US)
+        val raw = ctx.getSharedPreferences("alex_holiday_cache", Context.MODE_PRIVATE)
+            .getString("holidays_" + normCc + "_" + yr, null) ?: return emptyList()
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        val out = ArrayList<HolidayItem>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val dk = o.optString("date", "")
+            val name = o.optString("name", o.optString("localName", ""))
+            if (dk.length == 10 && name.isNotEmpty()) {
+                out.add(HolidayItem(dk, name, "Official Vacation", true))
+            }
+        }
+        return out
+    }
+
+    fun holidaysWithCache(ctx: Context, cc: String, yr: Int): List<HolidayItem> {
+        init(ctx)
+        val base = holidaysForYear(cc, yr)
+        val cached = getCachedPublicHolidays(ctx, cc, yr)
+        if (cached.isEmpty()) return base
+        val merged = LinkedHashMap<String, HolidayItem>()
+        for (item in base) {
+            merged[item.dateKey + "|" + item.name.lowercase(Locale.US)] = item
+        }
+        for (item in cached) {
+            val k = item.dateKey + "|" + item.name.lowercase(Locale.US)
+            if (!merged.containsKey(k)) {
+                merged[k] = item
+            }
+        }
+        return merged.values.sortedBy { it.dateKey }
+    }
+
     fun fetchPublicHolidaysIfOnline(cc: String, yr: Int): List<HolidayItem>? = runCatching {
-        val conn = (URL("https://date.nager.at/api/v3/PublicHolidays/" + yr + "/" + cc).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 4000
-            readTimeout = 4000
+        val normCc = cc.uppercase(Locale.US)
+        val conn = (URL("https://date.nager.at/api/v3/PublicHolidays/" + yr + "/" + normCc).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 4500
+            readTimeout = 4500
             setRequestProperty("User-Agent", "PrayerTimes/2.0 (Android)")
         }
         val code = conn.responseCode
@@ -349,6 +529,8 @@ object NativeHolidays {
         val text = conn.inputStream.bufferedReader().use { it.readText() }
         conn.disconnect()
         val arr = JSONArray(text)
+        appContext?.getSharedPreferences("alex_holiday_cache", Context.MODE_PRIVATE)
+            ?.edit()?.putString("holidays_" + normCc + "_" + yr, text)?.apply()
         val out = ArrayList<HolidayItem>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
@@ -360,6 +542,81 @@ object NativeHolidays {
         }
         out
     }.getOrNull()
+
+    fun syncCalendarAndMoonNow(ctx: Context, cc: String, todayDk: String, force: Boolean = false): Boolean {
+        init(ctx)
+        val normCc = cc.uppercase(Locale.US).ifEmpty { "EG" }
+        val syncPrefs = ctx.getSharedPreferences("alex_cal_sync", Context.MODE_PRIVATE)
+        val nowMs = System.currentTimeMillis()
+        val lastWeekly = syncPrefs.getLong("last_weekly_" + normCc, 0L)
+        val lastDay29 = syncPrefs.getString("last_day29_" + normCc, "") ?: ""
+
+        val p = todayDk.split("-")
+        val yr = p.getOrNull(0)?.toIntOrNull() ?: 2026
+        val mo = p.getOrNull(1)?.toIntOrNull() ?: 1
+        val dy = p.getOrNull(2)?.toIntOrNull() ?: 1
+        val hNow = hijriPartsForYmd(yr, mo, dy, false, normCc)
+
+        val weeklyDue = (nowMs - lastWeekly) >= 7L * 86_400_000L
+        val day29Due = hNow.day == 29 && lastDay29 != todayDk
+        if (!force && !weeklyDue && !day29Due) return false
+
+        var updated = false
+        // 1. Keyless Moon Sighting / Hijri sync via Aladhan public gToHCalendar
+        runCatching {
+            val conn = (URL("https://api.aladhan.com/v1/gToHCalendar/$mo/$yr?calendarMethod=UAQ").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+                setRequestProperty("User-Agent", "PrayerTimes/2.0 (Android)")
+            }
+            if (conn.responseCode in 200..299) {
+                val txt = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val arr = JSONObject(txt).optJSONArray("data")
+                if (arr != null) {
+                    val adjEdit = ctx.getSharedPreferences("alex_hijri_adjustments", Context.MODE_PRIVATE).edit()
+                    val wantGreg = String.format(Locale.US, "%02d-%02d-%04d", dy, mo, yr)
+                    for (i in 0 until arr.length()) {
+                        val row = arr.optJSONObject(i) ?: continue
+                        val gregDate = row.optJSONObject("gregorian")?.optString("date", "") ?: ""
+                        val hObj = row.optJSONObject("hijri") ?: continue
+                        val hDay = hObj.optString("day", "").toIntOrNull() ?: continue
+                        val hMonth = hObj.optJSONObject("month")?.optInt("number", 0) ?: 0
+                        val hYear = hObj.optString("year", "").toIntOrNull() ?: 0
+                        if (hDay == 1 && hMonth in 1..12 && hYear in 1350..1650 && gregDate.length == 10) {
+                            val gp = gregDate.split("-")
+                            if (gp.size == 3) {
+                                val startDk = gp[2] + "-" + gp[1] + "-" + gp[0]
+                                adjEdit.putString("start_dk_" + normCc, startDk)
+                                adjEdit.putInt("start_hm_" + normCc, hMonth)
+                                adjEdit.putInt("start_hy_" + normCc, hYear)
+                            }
+                        }
+                        if (gregDate == wantGreg && hYear in 1350..1650) {
+                            val base = rawIcuOrTabularHijri(yr, mo, dy)
+                            val diff = (hDay - base.third).coerceIn(-2, 2)
+                            adjEdit.putInt("day_offset_" + normCc, diff)
+                            updated = true
+                        }
+                    }
+                    adjEdit.apply()
+                }
+            } else {
+                conn.disconnect()
+            }
+        }
+
+        // 2. Keyless public holidays sync for current & upcoming quarter
+        if (fetchPublicHolidaysIfOnline(normCc, yr) != null) updated = true
+        if (mo >= 10 && fetchPublicHolidaysIfOnline(normCc, yr + 1) != null) updated = true
+
+        syncPrefs.edit().apply {
+            putLong("last_weekly_" + normCc, nowMs)
+            if (hNow.day == 29) putString("last_day29_" + normCc, todayDk)
+            apply()
+        }
+        return updated
+    }
 }
 
 class HolidayCalendarController(
@@ -610,7 +867,7 @@ class HolidayCalendarController(
         val cc = NativeHolidays.countryCode(place, tzId)
         val cacheKey = cc + "-" + viewYear
 
-        val baseList = NativeHolidays.holidaysForYear(cc, viewYear)
+        val baseList = NativeHolidays.holidaysWithCache(context, cc, viewYear)
         val extraApi = apiHolidaysCache[cacheKey].orEmpty()
         val mergedMap = LinkedHashMap<String, MutableList<HolidayItem>>()
         val allMerged = ArrayList<HolidayItem>()
@@ -721,13 +978,13 @@ class HolidayCalendarController(
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val sHijri = NativeHolidays.hijriPartsForYmd(viewYear, viewMonth + 1, 1, ar)
+        val sHijri = NativeHolidays.hijriPartsForYmd(viewYear, viewMonth + 1, 1, ar, cc)
         val calTemp = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
             clear(); set(viewYear, viewMonth, 1)
         }
         val daysInMonth = calTemp.getActualMaximum(Calendar.DAY_OF_MONTH)
         val firstDow = calTemp.get(Calendar.DAY_OF_WEEK) - 1
-        val eHijri = NativeHolidays.hijriPartsForYmd(viewYear, viewMonth + 1, daysInMonth, ar)
+        val eHijri = NativeHolidays.hijriPartsForYmd(viewYear, viewMonth + 1, daysInMonth, ar, cc)
         val hSuffix = NativeHolidays.hijriSuffix(ar)
         val hijriRange = if (sHijri.monthName == eHijri.monthName) {
             sHijri.monthName + " " + sHijri.year + hSuffix
@@ -906,7 +1163,7 @@ class HolidayCalendarController(
             val isToday = dk == todayKey
             val isSelected = dk == selectedDateKey
             val isFri = ((firstDow + day - 1) % 7) == 5
-            val h = NativeHolidays.hijriPartsForYmd(viewYear, viewMonth + 1, day, ar)
+            val h = NativeHolidays.hijriPartsForYmd(viewYear, viewMonth + 1, day, ar, cc)
 
             val cellBg = when {
                 isSelected -> palette.tealSoft
@@ -1078,7 +1335,7 @@ class HolidayCalendarController(
                 }.format(calS.time)
             }.getOrDefault(selectedDateKey)
         } else selectedDateKey
-        val selHijri = if (sp.size == 3) NativeHolidays.hijriPartsForYmd(sp[0].toInt(), sp[1].toInt(), sp[2].toInt(), ar).label else ""
+        val selHijri = if (sp.size == 3) NativeHolidays.hijriPartsForYmd(sp[0].toInt(), sp[1].toInt(), sp[2].toInt(), ar, cc).label else ""
 
         val selLeft = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -1217,160 +1474,6 @@ class HolidayCalendarController(
             bottomMargin = dp(context, 10)
         })
 
-        // Card 2: Holidays Directory Card (14dp corners, 12dp pad)
-        val dirCard = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12))
-            background = roundBox(context, palette.card, 14, palette.border, 1)
-        }
-        val prefix = String.format(Locale.US, "%04d-%02d-", viewYear, viewMonth + 1)
-        val monthList = filteredList.filter { it.dateKey.startsWith(prefix) }
-        val shownList = if (listScope == "year") filteredList else monthList
-
-        val dirHdrText = if (listScope == "year") {
-            viewYear.toString() + " " + AppLocale.tr(ar, "Holidays", "العطلات") + " (" + filteredList.size + ")"
-        } else {
-            dispMonth + " (" + monthList.size + ")"
-        }
-        dirCard.addView(makeLabel(context, dirHdrText, 18f, palette.text, bold = true))
-        dirCard.addView(makeLabel(context, AppLocale.tr(ar, "Public dates & Hijri days", "العطلات الرسمية والمناسبات الهجرية"), 16f, palette.mutedText).apply {
-            setPadding(0, dp(context, 2), 0, dp(context, 10))
-        })
-
-        val scopeTrack = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(context, 3), dp(context, 3), dp(context, 3), dp(context, 3))
-            background = roundBox(context, palette.insetAlt, 12, palette.border, 1)
-        }
-        fun addScopeTab(key: String, label: String) {
-            val act = (listScope == key)
-            scopeTrack.addView(TextView(context).apply {
-                text = label
-                textSize = 15f
-                gravity = Gravity.CENTER
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setTextColor(if (act) palette.tealHeading else palette.mutedText)
-                setPadding(dp(context, 6), dp(context, 7), dp(context, 6), dp(context, 7))
-                background = if (act) roundBox(context, palette.card, 9) else null
-                setOnClickListener {
-                    listScope = key
-                    renderContent(root, palette, place, tzId, todayKey)
-                }
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        addScopeTab("month", AppLocale.tr(ar, "Month", "الشهر") + " (" + monthList.size + ")")
-        addScopeTab("year", AppLocale.tr(ar, "Year", "السنة") + " (" + filteredList.size + ")")
-        dirCard.addView(scopeTrack)
-        dirCard.addView(dividerLine(context, palette.borderLight, 10, 6))
-
-        if (shownList.isEmpty()) {
-            val emptyBox = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(0, dp(context, 12), 0, dp(context, 8))
-            }
-            emptyBox.addView(makeLabel(
-                context,
-                AppLocale.tr(ar, "No holidays this month", "لا توجد مناسبات هذا الشهر"),
-                16f,
-                palette.mutedText
-            ).apply { gravity = Gravity.CENTER })
-            if (categoryFilter != "all") {
-                emptyBox.addView(makeLabel(
-                    context,
-                    AppLocale.tr(ar, "Show All", "عرض الكل"),
-                    14.5f,
-                    palette.tealText,
-                    bold = true
-                ).apply {
-                    gravity = Gravity.CENTER
-                    setPadding(dp(context, 12), dp(context, 6), dp(context, 12), dp(context, 6))
-                    background = roundBox(context, palette.tealSoft, 8, palette.tealBorder, 1)
-                    setOnClickListener {
-                        categoryFilter = "all"
-                        renderContent(root, palette, place, tzId, todayKey)
-                    }
-                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp(context, 8)
-                })
-            }
-            dirCard.addView(emptyBox)
-        } else {
-            shownList.forEachIndexed { idx, ev ->
-                val ep = ev.dateKey.split("-")
-                val mIdx = (ep.getOrNull(1)?.toIntOrNull() ?: 1) - 1
-                val dNum = ep.getOrNull(2)?.toIntOrNull() ?: 1
-                val yNum = ep.getOrNull(0)?.toIntOrNull() ?: viewYear
-                val hijri = NativeHolidays.hijriPartsForYmd(yNum, mIdx + 1, dNum, ar)
-
-                val row = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(context, 4), dp(context, 10), dp(context, 4), dp(context, 10))
-                    setOnClickListener {
-                        viewYear = yNum
-                        viewMonth = mIdx
-                        selectedDateKey = ev.dateKey
-                        renderContent(root, palette, place, tzId, todayKey)
-                        var p: View? = root.parent as? View
-                        while (p != null) {
-                            if (p is ScrollView) {
-                                p.smoothScrollTo(0, selBox.top.coerceAtLeast(0))
-                                break
-                            }
-                            p = p.parent as? View
-                        }
-                    }
-                }
-                val dateBadgeBg = if (ev.isVacation) vacCellBg else festCellBg
-                val dateBadgeBorder = if (ev.isVacation) {
-                    if (palette.dark) Color.parseColor("#065F46") else Color.parseColor("#A7F3D0")
-                } else {
-                    palette.goldBorder
-                }
-                val dateBadgeFg = if (ev.isVacation) {
-                    if (palette.dark) Color.parseColor("#A7F3D0") else Color.parseColor("#065F46")
-                } else {
-                    palette.goldText
-                }
-                val mShortStr = gregMonthShort(mIdx.coerceIn(0, 11), ar)
-                val dateSquare = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    background = roundBox(context, dateBadgeBg, 10, dateBadgeBorder, 1)
-                    addView(makeLabel(context, mShortStr, 10f, dateBadgeFg, bold = true).apply { gravity = Gravity.CENTER })
-                    addView(makeLabel(context, dNum.toString(), 15f, dateBadgeFg, bold = true).apply { gravity = Gravity.CENTER })
-                }
-                row.addView(dateSquare, LinearLayout.LayoutParams(dp(context, 44), dp(context, 44)).apply { marginEnd = dp(context, 10) })
-
-                val midCol = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(context, 6) }
-                }
-                midCol.addView(makeLabel(context, AppLocale.trHolidayTitle(ev.name, ar), 16f, palette.text, bold = true))
-                midCol.addView(makeLabel(context, ev.dateKey + " · " + hijri.label, 15f, palette.mutedText).apply {
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                })
-                row.addView(midCol)
-
-                val catBg = if (ev.isVacation) {
-                    if (palette.dark) Color.argb(60, 16, 185, 129) else Color.argb(34, 5, 150, 105)
-                } else {
-                    if (palette.dark) Color.argb(60, 245, 158, 11) else Color.argb(38, 245, 158, 11)
-                }
-                row.addView(makeLabel(context, if (ev.isVacation) AppLocale.tr(ar, "Vacation", "إجازة") else AppLocale.tr(ar, "Festival", "عيد"), 12.5f, dateBadgeFg, bold = true).apply {
-                    setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
-                    background = roundBox(context, catBg, 8)
-                })
-                dirCard.addView(row)
-                if (idx < shownList.lastIndex) {
-                    dirCard.addView(dividerLine(context, palette.borderLight))
-                }
-            }
-        }
-        root.addView(dirCard)
-
         if (!apiHolidaysCache.containsKey(cacheKey)) {
             thread(start = true) {
                 val live = NativeHolidays.fetchPublicHolidaysIfOnline(cc, viewYear) ?: emptyList()
@@ -1380,6 +1483,385 @@ class HolidayCalendarController(
                 }
             }
         }
+    }
+}
+
+class HolidaysFestivalsListController(
+    private val context: Context,
+    private val onClose: () -> Unit
+) {
+    private val monthShort = arrayOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+    private val monthShortAr = arrayOf("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر")
+    private var categoryFilter = "all" // all | vacations | festivals
+    private var isSyncing = false
+
+    private fun readPinnedReminders(): MutableList<PinnedReminder> {
+        val prefs = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val raw = prefs.getString("pinned_reminders_json", null) ?: return ArrayList()
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return ArrayList()
+        val list = ArrayList<PinnedReminder>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id", "")
+            val dk = o.optString("dateKey", "")
+            val cat = o.optString("category", "custom")
+            val title = o.optString("title", "").trim()
+            if (id.isNotEmpty() && dk.length == 10 && title.isNotEmpty()) {
+                list.add(PinnedReminder(id, dk, cat, title))
+            }
+        }
+        return list
+    }
+
+    private fun savePinnedReminders(list: List<PinnedReminder>) {
+        val arr = JSONArray()
+        for (r in list) {
+            arr.put(
+                JSONObject()
+                    .put("id", r.id)
+                    .put("dateKey", r.dateKey)
+                    .put("category", r.category)
+                    .put("title", r.title)
+            )
+        }
+        context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+            .edit().putString("pinned_reminders_json", arr.toString()).apply()
+        AlarmScheduler.scheduleNextReminder(context)
+    }
+
+    fun createView(palette: AppPalette, nowMs: Long, place: String, tzId: String): View {
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone(tzId.ifEmpty { "Africa/Cairo" })
+        }
+        val todayKey = fmt.format(Date(nowMs))
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 14))
+        }
+        renderList(root, palette, place, tzId, todayKey)
+        return root
+    }
+
+    private fun renderList(
+        root: LinearLayout,
+        palette: AppPalette,
+        place: String,
+        tzId: String,
+        todayKey: String
+    ) {
+        root.removeAllViews()
+        val ar = AppLocale.isAr(context)
+        val rtl = AppLocale.isRtlLang()
+        root.layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        val cc = NativeHolidays.countryCode(place, tzId)
+
+        val tp = todayKey.split("-")
+        val tYear = tp.getOrNull(0)?.toIntOrNull() ?: 2026
+        val tMonth = tp.getOrNull(1)?.toIntOrNull() ?: 1
+        val tDay = tp.getOrNull(2)?.toIntOrNull() ?: 1
+        val startCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear(); set(tYear, tMonth - 1, tDay, 0, 0, 0)
+        }
+        val startMs = startCal.timeInMillis
+        val endMs = startMs + 92L * 86_400_000L
+
+        val combined = NativeHolidays.holidaysWithCache(context, cc, tYear) +
+            if (tMonth >= 10) NativeHolidays.holidaysWithCache(context, cc, tYear + 1) else emptyList()
+        val dedup = LinkedHashMap<String, HolidayItem>()
+        for (item in combined) {
+            dedup.putIfAbsent(item.dateKey + "|" + item.name.lowercase(Locale.US), item)
+        }
+        val upcoming = dedup.values.filter { item ->
+            val ip = item.dateKey.split("-")
+            if (ip.size != 3) return@filter false
+            val ic = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                clear(); set(ip[0].toInt(), ip[1].toInt() - 1, ip[2].toInt(), 0, 0, 0)
+            }
+            val ims = ic.timeInMillis
+            ims in startMs..endMs
+        }.filter { item ->
+            when (categoryFilter) {
+                "vacations" -> item.isVacation
+                "festivals" -> !item.isVacation
+                else -> true
+            }
+        }.sortedWith(compareBy<HolidayItem> { it.dateKey }.thenBy { it.name })
+
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(context, 14), dp(context, 14), dp(context, 14), dp(context, 14))
+            background = roundBox(context, palette.card, 16, palette.border, 1)
+        }
+
+        // Header Row 1: Back button on start + Refresh icon on end (no technical sync clutter)
+        val topNav = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val backChip = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(context, 10), 0, dp(context, 12), 0)
+            background = roundBox(context, palette.cardAlt, 10, palette.border, 1)
+            setOnClickListener { onClose() }
+            addView(VectorIconView(context, if (rtl) "arrow_right" else "arrow_left", palette.subText, 2f), LinearLayout.LayoutParams(dp(context, 15), dp(context, 15)).apply {
+                marginEnd = dp(context, 5)
+            })
+            addView(makeLabel(context, AppLocale.tr(ar, "Back", "رجوع"), 15f, palette.text, bold = true))
+        }
+        topNav.addView(backChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(context, 38)))
+        topNav.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+
+        val refreshBtn = LinearLayout(context).apply {
+            gravity = Gravity.CENTER
+            alpha = if (isSyncing) 0.5f else 1f
+            background = roundBox(context, palette.cardAlt, 10, palette.border, 1)
+            setOnClickListener {
+                if (!isSyncing) {
+                    isSyncing = true
+                    renderList(root, palette, place, tzId, todayKey)
+                    thread(start = true) {
+                        NativeHolidays.syncCalendarAndMoonNow(context, cc, todayKey, force = true)
+                        root.post {
+                            isSyncing = false
+                            renderList(root, palette, place, tzId, todayKey)
+                        }
+                    }
+                }
+            }
+            addView(VectorIconView(context, "refresh", palette.tealText, 2f), LinearLayout.LayoutParams(dp(context, 17), dp(context, 17)))
+        }
+        topNav.addView(refreshBtn, LinearLayout.LayoutParams(dp(context, 38), dp(context, 38)))
+        card.addView(topNav)
+
+        // Header Row 2: Sparkles + "Holiday and Festival" title + Country subtitle + clean non-overlapping "X upcoming" badge
+        val titleRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(context, 12), 0, dp(context, 12))
+        }
+        val titleLeft = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(context, 8)
+            }
+        }
+        val hLine = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        hLine.addView(VectorIconView(context, "sparkles", palette.tealText, 2f), LinearLayout.LayoutParams(dp(context, 19), dp(context, 19)).apply {
+            marginEnd = dp(context, 6)
+        })
+        hLine.addView(makeLabel(context, AppLocale.tr(ar, "Holiday and Festival", "العطلات والمناسبات"), 18.5f, palette.text, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        titleLeft.addView(hLine)
+        titleLeft.addView(makeLabel(context, NativeHolidays.countryLabel(cc, ar) + " (" + cc + ")", 14f, palette.mutedText).apply {
+            setPadding(0, dp(context, 3), 0, 0)
+        })
+        titleRow.addView(titleLeft)
+
+        val upcomingBadge = makeLabel(
+            context,
+            AppLocale.tr(ar, upcoming.size.toString() + " upcoming", upcoming.size.toString() + " مناسبة قادمة"),
+            12.5f,
+            palette.tealText,
+            bold = true
+        ).apply {
+            setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
+            background = roundBox(context, palette.tealSoft, 10, palette.tealBorder, 1)
+        }
+        titleRow.addView(upcomingBadge)
+        card.addView(titleRow)
+        card.addView(dividerLine(context, palette.borderLight, 0, 10))
+
+        // 3-Tab Filter Strip: All | Vacations | Festivals
+        val segTrack = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(context, 3), dp(context, 3), dp(context, 3), dp(context, 3))
+            background = roundBox(context, palette.insetAlt, 12, palette.border, 1)
+        }
+        val filterOpts = listOf(
+            "all" to AppLocale.tr(ar, "All", "الكل"),
+            "vacations" to AppLocale.tr(ar, "Vacations", "إجازات"),
+            "festivals" to AppLocale.tr(ar, "Festivals", "أعياد")
+        )
+        for ((fKey, fLabel) in filterOpts) {
+            val active = (categoryFilter == fKey)
+            val tabBtn = TextView(context).apply {
+                text = fLabel
+                textSize = 15f
+                gravity = Gravity.CENTER
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(if (active) palette.tealHeading else palette.mutedText)
+                setPadding(dp(context, 6), dp(context, 7), dp(context, 6), dp(context, 7))
+                background = if (active) roundBox(context, palette.card, 9) else null
+                setOnClickListener {
+                    categoryFilter = fKey
+                    renderList(root, palette, place, tzId, todayKey)
+                }
+            }
+            segTrack.addView(tabBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        card.addView(segTrack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(context, 12)
+        })
+
+        card.addView(makeLabel(
+            context,
+            AppLocale.tr(ar, "Holiday and Festival (Next 3 Months)", "العطلات والمناسبات (الـ ٣ أشهر القادمة)"),
+            16f,
+            palette.text,
+            bold = true
+        ).apply { setPadding(0, 0, 0, dp(context, 6)) })
+
+        if (upcoming.isEmpty()) {
+            card.addView(makeLabel(
+                context,
+                AppLocale.tr(ar, "No upcoming holidays or festivals in the next 3 months.", "لا توجد عطلات أو مناسبات خلال الأشهر الثلاثة القادمة."),
+                15f,
+                palette.mutedText
+            ).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(context, 18), 0, dp(context, 14))
+            })
+        } else {
+            val pinnedList = readPinnedReminders()
+            val vacCellBg = if (palette.dark) Color.parseColor("#092A22") else Color.parseColor("#ECFDF5")
+            val festCellBg = if (palette.dark) Color.parseColor("#2A1D09") else Color.parseColor("#FFFBEB")
+
+            upcoming.forEachIndexed { idx, ev ->
+                val ep = ev.dateKey.split("-")
+                val yNum = ep[0].toInt()
+                val mIdx = (ep[1].toInt() - 1).coerceIn(0, 11)
+                val dNum = ep[2].toInt()
+                val evCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                    clear(); set(yNum, mIdx, dNum, 0, 0, 0)
+                }
+                val diffDays = ((evCal.timeInMillis - startMs) / 86_400_000L).toInt()
+                val cdText = when {
+                    diffDays <= 0 -> AppLocale.tr(ar, "Today", "اليوم")
+                    diffDays == 1 -> if (ar) "غداً" else "1d"
+                    else -> if (ar) diffDays.toString() + " يوم" else diffDays.toString() + "d"
+                }
+                val hijri = NativeHolidays.hijriPartsForYmd(yNum, mIdx + 1, dNum, ar, cc)
+                val prettyGreg = runCatching {
+                    SimpleDateFormat(
+                        if (ar || AppLocale.isArScript()) "EEE، d MMM yyyy" else "EEE, MMM d, yyyy",
+                        if (ar) Locale("ar") else AppLocale.localeFor()
+                    ).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(evCal.time)
+                }.getOrDefault(ev.dateKey)
+
+                val evCat = if (ev.isVacation) "vacation" else "festival"
+                val locTitle = AppLocale.trHolidayTitle(ev.name, ar)
+                val existingPin = pinnedList.firstOrNull {
+                    it.dateKey == ev.dateKey && it.category == evCat &&
+                        (it.title.equals(ev.name, ignoreCase = true) || it.title.equals(locTitle, ignoreCase = true))
+                }
+
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.TOP
+                    setPadding(0, dp(context, 10), 0, dp(context, 10))
+                }
+                val badgeBg = if (ev.isVacation) vacCellBg else festCellBg
+                val badgeBorder = if (ev.isVacation) {
+                    if (palette.dark) Color.parseColor("#065F46") else Color.parseColor("#A7F3D0")
+                } else palette.goldBorder
+                val badgeFg = if (ev.isVacation) {
+                    if (palette.dark) Color.parseColor("#A7F3D0") else Color.parseColor("#065F46")
+                } else palette.goldText
+
+                val dateSquare = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    background = roundBox(context, badgeBg, 10, badgeBorder, 1)
+                    addView(makeLabel(context, if (ar) monthShortAr[mIdx] else monthShort[mIdx], 10f, badgeFg, bold = true).apply { gravity = Gravity.CENTER })
+                    addView(makeLabel(context, dNum.toString(), 15f, badgeFg, bold = true).apply { gravity = Gravity.CENTER })
+                }
+                row.addView(dateSquare, LinearLayout.LayoutParams(dp(context, 46), dp(context, 46)).apply { marginEnd = dp(context, 10) })
+
+                val midCol = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(context, 8) }
+                }
+                val tagRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                tagRow.addView(makeLabel(context, cdText, 11.5f, palette.tealHeading, bold = true).apply {
+                    setPadding(dp(context, 6), dp(context, 2), dp(context, 6), dp(context, 2))
+                    background = roundBox(context, palette.tealSoft, 6)
+                })
+                val catBg = if (ev.isVacation) {
+                    if (palette.dark) Color.argb(60, 16, 185, 129) else Color.argb(34, 5, 150, 105)
+                } else {
+                    if (palette.dark) Color.argb(60, 245, 158, 11) else Color.argb(38, 245, 158, 11)
+                }
+                tagRow.addView(makeLabel(context, AppLocale.trHolidayTitle(ev.category, ar), 11.5f, badgeFg, bold = true).apply {
+                    setPadding(dp(context, 6), dp(context, 2), dp(context, 6), dp(context, 2))
+                    background = roundBox(context, catBg, 6)
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = dp(context, 5)
+                })
+                midCol.addView(tagRow)
+
+                midCol.addView(makeLabel(context, locTitle, 15.5f, palette.text, bold = true).apply {
+                    setPadding(0, dp(context, 4), 0, dp(context, 2))
+                })
+                midCol.addView(makeLabel(context, prettyGreg + " · " + hijri.label, 13.5f, palette.mutedText))
+                row.addView(midCol)
+
+                val pinChip = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(context, 9), dp(context, 6), dp(context, 9), dp(context, 6))
+                    background = roundBox(
+                        context,
+                        if (existingPin != null) palette.teal else palette.cardAlt,
+                        9,
+                        if (existingPin != null) palette.teal else palette.border,
+                        1
+                    )
+                    setOnClickListener {
+                        val updatedPins = readPinnedReminders()
+                        if (existingPin != null) {
+                            updatedPins.removeAll { it.id == existingPin.id }
+                        } else {
+                            val newId = System.currentTimeMillis().toString(36) + "-" + (updatedPins.size + 1)
+                            updatedPins.add(PinnedReminder(newId, ev.dateKey, evCat, locTitle))
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                val act = context as? Activity
+                                if (act != null && act.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                    act.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 301)
+                                }
+                            }
+                        }
+                        savePinnedReminders(updatedPins)
+                        renderList(root, palette, place, tzId, todayKey)
+                    }
+                    addView(VectorIconView(context, "pin", if (existingPin != null) Color.WHITE else palette.text, 2f), LinearLayout.LayoutParams(dp(context, 13), dp(context, 13)).apply {
+                        marginEnd = dp(context, 4)
+                    })
+                    addView(makeLabel(
+                        context,
+                        if (existingPin != null) AppLocale.tr(ar, "Pinned", "مثبّت") else AppLocale.tr(ar, "Pin", "تثبيت"),
+                        12f,
+                        if (existingPin != null) Color.WHITE else palette.text,
+                        bold = true
+                    ))
+                }
+                row.addView(pinChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(context, 4)
+                })
+                card.addView(row)
+                if (idx < upcoming.lastIndex) {
+                    card.addView(dividerLine(context, palette.borderLight))
+                }
+            }
+        }
+        root.addView(card)
     }
 }
 
@@ -1533,11 +2015,45 @@ class QuranReaderController(
         }
     }
 
-    private val highlightedAyahs = mutableSetOf<String>()
-    private fun isAyahHighlighted(s: Int, a: Int): Boolean = highlightedAyahs.contains("$s:$a")
+    private var activeHighlightColor: String = prefs.getString("active_hl_color", "green") ?: "green"
+    private val highlightedAyahs = HashMap<String, String>().apply {
+        val raw = prefs.getString("highlights_json", null)
+        if (!raw.isNullOrEmpty()) {
+            runCatching {
+                val o = JSONObject(raw)
+                val it = o.keys()
+                while (it.hasNext()) {
+                    val k = it.next()
+                    val v = o.optString(k, "")
+                    if (v.isNotEmpty()) put(k, v)
+                }
+            }
+        }
+    }
+    private val highlightSwatches = listOf(
+        "green" to "#10B981",
+        "yellow" to "#F59E0B",
+        "blue" to "#0EA5E9",
+        "pink" to "#F43F5E",
+        "purple" to "#A855F7"
+    )
+    private val hlBtns = HashMap<String, View>()
+
+    private fun saveHighlights() {
+        val o = JSONObject()
+        for ((k, v) in highlightedAyahs) o.put(k, v)
+        prefs.edit().putString("highlights_json", o.toString()).apply()
+    }
+
+    private fun ayahHighlightColor(s: Int, a: Int): String? = highlightedAyahs["$s:$a"]
     private fun toggleAyahHighlight(s: Int, a: Int) {
         val k = "$s:$a"
-        if (highlightedAyahs.contains(k)) highlightedAyahs.remove(k) else highlightedAyahs.add(k)
+        if (highlightedAyahs[k] == activeHighlightColor) {
+            highlightedAyahs.remove(k)
+        } else {
+            highlightedAyahs[k] = activeHighlightColor
+        }
+        saveHighlights()
         renderPage(currentPage)
     }
 
@@ -1773,6 +2289,31 @@ class QuranReaderController(
         zoomPill.addView(zLbl)
         zoomPill.addView(zIn)
         ctrlRow.addView(zoomPill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(activity, 34)).apply { marginEnd = dp(activity, 6) })
+
+        val hlTrack = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(activity, 7), dp(activity, 4), dp(activity, 7), dp(activity, 4))
+            background = roundBox(activity, darkBtn, 10, darkBorder, 1)
+        }
+        hlBtns.clear()
+        hlTrack.addView(makeLabel(activity, AppLocale.tr(ar, "Highlight", "تظليل"), 12.5f, Color.parseColor("#CBD5E1"), bold = true).apply {
+            setPadding(0, 0, dp(activity, 6), 0)
+        })
+        for ((cId, hex) in highlightSwatches) {
+            val dot = View(activity).apply {
+                setOnClickListener {
+                    activeHighlightColor = cId
+                    prefs.edit().putString("active_hl_color", cId).apply()
+                    renderPage(currentPage)
+                }
+            }
+            hlBtns[cId] = dot
+            hlTrack.addView(dot, LinearLayout.LayoutParams(dp(activity, 20), dp(activity, 20)).apply {
+                marginEnd = dp(activity, 4)
+            })
+        }
+        ctrlRow.addView(hlTrack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(activity, 34)).apply { marginEnd = dp(activity, 6) })
 
         val landLbl = makeLabel(
             activity,
@@ -2063,11 +2604,16 @@ class QuranReaderController(
             }
         }
 
-        // Update theme segmented tabs
+        // Update theme segmented tabs & highlighter color swatches
         for ((k, btn) in themeBtns) {
             val active = (k == paperTheme)
             btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#CBD5E1"))
             btn.background = if (active) roundBox(activity, Color.parseColor("#0F766E"), 7) else null
+        }
+        for ((cId, hex) in highlightSwatches) {
+            val v = hlBtns[cId] ?: continue
+            val act = (cId == activeHighlightColor)
+            v.background = circleBox(activity, Color.parseColor(hex), if (act) Color.WHITE else 0, if (act) 2 else 0)
         }
 
         cardFillColor = cardFill
@@ -2201,7 +2747,7 @@ class QuranReaderController(
                 ssb.append(" ")
                 val endSpan = ssb.length
 
-                val isHighlighted = isAyahHighlighted(sNum, aNum)
+                val hlColorName = ayahHighlightColor(sNum, aNum)
 
                 ssb.setSpan(object : ClickableSpan() {
                     override fun onClick(widget: View) {
@@ -2212,9 +2758,32 @@ class QuranReaderController(
                     }
                 }, startSpan, endSpan, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
 
-                if (isHighlighted) {
-                    ssb.setSpan(BackgroundColorSpan(Color.parseColor("#0F766E")), startSpan, endSpan, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    ssb.setSpan(ForegroundColorSpan(Color.WHITE), startSpan, endSpan, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (hlColorName != null) {
+                    val hlBg = when (paperTheme) {
+                        "night" -> when (hlColorName) {
+                            "yellow" -> Color.argb(72, 251, 191, 36)
+                            "blue" -> Color.argb(72, 56, 189, 248)
+                            "pink" -> Color.argb(72, 251, 113, 133)
+                            "purple" -> Color.argb(72, 192, 132, 252)
+                            else -> Color.argb(72, 16, 185, 129)
+                        }
+                        "sepia" -> when (hlColorName) {
+                            "yellow" -> Color.argb(78, 217, 119, 6)
+                            "blue" -> Color.argb(66, 2, 132, 199)
+                            "pink" -> Color.argb(66, 225, 29, 72)
+                            "purple" -> Color.argb(66, 147, 51, 234)
+                            else -> Color.argb(68, 5, 150, 105)
+                        }
+                        else -> when (hlColorName) {
+                            "yellow" -> Color.argb(92, 245, 158, 11)
+                            "blue" -> Color.argb(76, 14, 165, 233)
+                            "pink" -> Color.argb(76, 244, 63, 94)
+                            "purple" -> Color.argb(76, 168, 85, 247)
+                            else -> Color.argb(78, 16, 185, 129)
+                        }
+                    }
+                    ssb.setSpan(BackgroundColorSpan(hlBg), startSpan, endSpan, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    ssb.setSpan(ForegroundColorSpan(ayahColor), startSpan, endSpan, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             }
 

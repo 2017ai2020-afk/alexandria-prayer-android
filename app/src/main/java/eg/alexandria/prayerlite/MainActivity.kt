@@ -72,7 +72,7 @@ import kotlin.math.tan
 class MainActivity : Activity(), SensorEventListener {
     private var darkMode = false
     private var appLang = "en"
-    private var activeSection = "schedule" // schedule | alarm | quran | qibla | calendar
+    private var activeSection = "schedule" // schedule | alarm | quran | qibla | calendar | holidaysList
     private var scheduleSubView = "today" // today | week
     private var activeBottomSheet: Dialog? = null
 
@@ -115,6 +115,7 @@ class MainActivity : Activity(), SensorEventListener {
 
     private var quranController: QuranReaderController? = null
     private var calendarController: HolidayCalendarController? = null
+    private var holidaysListController: HolidaysFestivalsListController? = null
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var rootScaffold: LinearLayout
@@ -163,6 +164,22 @@ class MainActivity : Activity(), SensorEventListener {
         val settings = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         darkMode = settings.getBoolean("dark_mode", false)
         appLang = AppLocale.syncLang(this)
+        NativeHolidays.init(this)
+        if (!settings.getBoolean("builtin_mp3_defaults_v1", false)) {
+            settings.edit().apply {
+                if (settings.getString("ringtone_uri", null).isNullOrEmpty()) {
+                    putString("ringtone_uri", "asset://default_alarm.mp3")
+                    putString("ringtone_name", "Wake-Up Eastern Instrumental (Free CC0).mp3")
+                    putString("selected_tone", "custom")
+                }
+                if (settings.getString("default_adhan_uri", null).isNullOrEmpty()) {
+                    putString("default_adhan_uri", "asset://default_adhan.mp3")
+                    putString("default_adhan_name", "Full Adhan (Free CC0).mp3")
+                    putString("default_adhan_tone", "custom")
+                }
+                putBoolean("builtin_mp3_defaults_v1", true)
+            }.apply()
+        }
 
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         locationManager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
@@ -170,6 +187,9 @@ class MainActivity : Activity(), SensorEventListener {
             switchSection("schedule")
         }
         calendarController = HolidayCalendarController(this) {
+            switchSection("schedule")
+        }
+        holidaysListController = HolidaysFestivalsListController(this) {
             switchSection("schedule")
         }
 
@@ -216,6 +236,30 @@ class MainActivity : Activity(), SensorEventListener {
                     }
                     AlexandriaSchedule.syncWeek(this@MainActivity, info.utcMs, null, false)
                     lastSyncedInfo = info
+                    val calPlace = AlexandriaSchedule.savedPlaceName(this@MainActivity)
+                    val calTz = AlexandriaSchedule.savedTimezone(this@MainActivity)
+                    val calCc = NativeHolidays.countryCode(calPlace, calTz)
+                    val calDk = AlexandriaSchedule.todayDateKey(this@MainActivity, info.utcMs)
+                    val calParts = calDk.split("-")
+                    val calHijri = if (calParts.size == 3) {
+                        NativeHolidays.hijriPartsForYmd(
+                            calParts[0].toInt(),
+                            calParts[1].toInt(),
+                            calParts[2].toInt(),
+                            false,
+                            calCc
+                        )
+                    } else null
+                    val maghribMs = AlexandriaSchedule.prayerTimestampForDate(this@MainActivity, calDk, "Maghrib")
+                    val afterMaghribDay29 = (calHijri?.day == 29) && (maghribMs != null && info.utcMs >= maghribMs)
+                    if (afterMaghribDay29 || calHijri?.day != 29) {
+                        NativeHolidays.syncCalendarAndMoonNow(
+                            this@MainActivity,
+                            calCc,
+                            calDk,
+                            force = afterMaghribDay29
+                        )
+                    }
                 }
                 AlarmScheduler.scheduleNext(this@MainActivity)
                 runOnUiThread { rebuildSectionBody() }
@@ -537,8 +581,8 @@ class MainActivity : Activity(), SensorEventListener {
         addSheetOption("bell", AppLocale.tr(ar, "Alarm & Tone", "المنبه والنغمة"), AppLocale.tr(ar, "Timing, stop code, chimes", "الموعد ورمز الإيقاف والنغمات")) {
             switchSection("alarm")
         }
-        addSheetOption("calendar", AppLocale.tr(ar, "Holidays", "المناسبات والعطلات"), AppLocale.tr(ar, "Public dates & Hijri calendar", "العطلات الرسمية والتقويم الهجري")) {
-            switchSection("calendar")
+        addSheetOption("sparkles", AppLocale.tr(ar, "Holiday and Festival", "العطلات والمناسبات"), AppLocale.tr(ar, "Next 3 months holidays, vacations & AI updates", "العطلات الرسمية والمناسبات خلال ٣ أشهر")) {
+            switchSection("holidaysList")
         }
         addSheetOption("refresh", AppLocale.tr(ar, "Sync Clock", "مزامنة الساعة"), AppLocale.tr(ar, "Update exact internet time", "تحديث التوقيت الذري عبر الإنترنت")) {
             syncTimeManually()
@@ -669,9 +713,9 @@ class MainActivity : Activity(), SensorEventListener {
                 gravity = Gravity.CENTER
                 background = roundBox(
                     this@MainActivity,
-                    if (activeSection == "alarm" || activeSection == "calendar") pal.tealSoft else pal.cardAlt,
+                    if (activeSection == "alarm" || activeSection == "calendar" || activeSection == "holidaysList") pal.tealSoft else pal.cardAlt,
                     12,
-                    if (activeSection == "alarm" || activeSection == "calendar") pal.tealBorder else pal.border,
+                    if (activeSection == "alarm" || activeSection == "calendar" || activeSection == "holidaysList") pal.tealBorder else pal.border,
                     1
                 )
                 setOnClickListener { openQuickMenuSheet() }
@@ -790,6 +834,17 @@ class MainActivity : Activity(), SensorEventListener {
                     )
                 )
             }
+            "holidaysList" -> {
+                val nowMs = SntpSync.exactInternetNowMs(this)
+                contentContainer.addView(
+                    holidaysListController!!.createView(
+                        pal,
+                        nowMs,
+                        AlexandriaSchedule.savedPlaceName(this),
+                        AlexandriaSchedule.savedTimezone(this)
+                    )
+                )
+            }
             else -> buildScheduleUi(pal)
         }
     }
@@ -816,7 +871,7 @@ class MainActivity : Activity(), SensorEventListener {
             background = roundBox(this@MainActivity, pal.card, 14, pal.border, 1)
         }
 
-        // Top Row: City · Short Date | Calendar icon | Sync chip
+        // Top Row: Short Date | Calendar icon | Sync chip
         val heroTopRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -825,10 +880,10 @@ class MainActivity : Activity(), SensorEventListener {
         val shortPlace = AppLocale.trCityName(place, ar).substringBefore(",").substringBefore("،").trim().ifEmpty { place }
         val dmTv = makeLabel(
             this,
-            dateShortFmt.format(Date(nowMs)) + " · " + shortPlace,
+            dateShortFmt.format(Date(nowMs)),
             16f,
-            pal.text,
-            medium = true
+            pal.tealText,
+            bold = true
         ).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -1065,7 +1120,12 @@ class MainActivity : Activity(), SensorEventListener {
             background = roundBox(this@MainActivity, pal.card, 14, pal.border, 1)
         }.also { scheduleListCard = it }
 
-        val hijri = NativeHolidays.formatHijriForEpochMs(nowMs, tzId, ar).ifEmpty {
+        val hijri = NativeHolidays.formatHijriForEpochMs(
+            nowMs,
+            tzId,
+            ar,
+            NativeHolidays.countryCode(place, tzId)
+        ).ifEmpty {
             AlexandriaSchedule.savedHijri(this)
         }
         val fullDateStr = SimpleDateFormat("EEE, MMM d", AppLocale.localeFor(appLang)).apply { timeZone = tz }.format(Date(nowMs))
@@ -2254,15 +2314,13 @@ class MainActivity : Activity(), SensorEventListener {
     private fun updateLiveScheduleViews() {
         val ar = isAr()
         val nowMs = SntpSync.exactInternetNowMs(this)
-        val place = AlexandriaSchedule.savedPlaceName(this)
-        val shortPlace = AppLocale.trCityName(place, ar).substringBefore(",").substringBefore("،").trim().ifEmpty { place }
         val tzId = AlexandriaSchedule.savedTimezone(this)
         val tz = TimeZone.getTimeZone(tzId)
         val clockFmt = SimpleDateFormat("hh:mm:ss", Locale.US).apply { timeZone = tz }
         val amPmFmt = SimpleDateFormat("a", Locale.US).apply { timeZone = tz }
         val dateShortFmt = SimpleDateFormat("EEE, MMM d", AppLocale.localeFor(appLang)).apply { timeZone = tz }
 
-        heroDateMetaTv?.text = dateShortFmt.format(Date(nowMs)) + " · " + shortPlace
+        heroDateMetaTv?.text = dateShortFmt.format(Date(nowMs))
         clockDigitsTv?.text = clockFmt.format(Date(nowMs))
         val rawPeriod = amPmFmt.format(Date(nowMs))
         clockPeriodTv?.text = AppLocale.compactAmPm(rawPeriod == "PM", ar)

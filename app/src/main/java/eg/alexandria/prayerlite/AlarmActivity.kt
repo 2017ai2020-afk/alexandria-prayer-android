@@ -18,8 +18,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CountDownTimer
+import android.os.Handler
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.text.InputType
 import android.util.TypedValue
@@ -44,10 +47,17 @@ class AlarmActivity : Activity() {
     private var sysWindowManager: WindowManager? = null
     private var overlayWindowView: View? = null
     private var vibrator: Vibrator? = null
+    private val vibHandler = Handler(Looper.getMainLooper())
+    private val stopVibrationRunnable = Runnable { stopVibrationOnly() }
     private var isDismissed = false
     private var enteredCode = ""
     private var currentAlarmMode = "pre"
     private var currentPrayerId = "Prayer"
+
+    private fun stopVibrationOnly() {
+        vibHandler.removeCallbacks(stopVibrationRunnable)
+        runCatching { vibrator?.cancel() }
+    }
 
     private fun dp(v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
@@ -270,7 +280,7 @@ class AlarmActivity : Activity() {
             attachSplashWindow(scrollView)
 
             val gain = maxVolPct / 100f
-            startAlarmSound(uri, gain, loop = false)
+            startAlarmSound(uri, gain, loop = false, vibrateFirst15Sec = false)
             val adhanSec = ((player?.duration ?: 180_000) / 1000).coerceIn(10, 360)
             adhanProgress.max = adhanSec
             adhanProgress.progress = adhanSec
@@ -576,15 +586,18 @@ class AlarmActivity : Activity() {
         attachSplashWindow(scrollView)
 
         val targetGain = maxVolPct / 100f
-        startAlarmSound(uri, if (gentleFade) targetGain * 0.15f else targetGain, loop = true)
+        startAlarmSound(uri, if (gentleFade) targetGain * 0.15f else targetGain, loop = true, vibrateFirst15Sec = true)
 
         timer = object : CountDownTimer(durationSec * 1000L, 1000L) {
             override fun onTick(msLeft: Long) {
                 val sec = (msLeft / 1000L).toInt().coerceIn(0, durationSec)
                 countdownLabel.text = String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60)
                 progressBar.progress = sec
+                val elapsedSec = durationSec - sec
+                if (elapsedSec >= 15) {
+                    stopVibrationOnly()
+                }
                 if (gentleFade) {
-                    val elapsedSec = durationSec - sec
                     val ramp = if (elapsedSec >= 12) 1f else (0.15f + 0.85f * (elapsedSec / 12f))
                     val gain = (targetGain * ramp).coerceIn(0.05f, 1f)
                     runCatching { player?.setVolume(gain, gain) }
@@ -594,7 +607,12 @@ class AlarmActivity : Activity() {
         }.start()
     }
 
-    private fun startAlarmSound(uri: Uri?, initialGain: Float, loop: Boolean = true) {
+    private fun startAlarmSound(
+        uri: Uri?,
+        initialGain: Float,
+        loop: Boolean = true,
+        vibrateFirst15Sec: Boolean = false
+    ) {
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -609,17 +627,33 @@ class AlarmActivity : Activity() {
             .build()
             .also { am.requestAudioFocus(it) }
 
-        @Suppress("DEPRECATION")
-        val vib = runCatching { getSystemService(Context.VIBRATOR_SERVICE) as Vibrator }.getOrNull()
-        vibrator = vib
-        if (vib != null) {
+        stopVibrationOnly()
+        val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching {
-                val pattern = longArrayOf(0L, 450L, 250L, 450L, 900L)
+                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+            }.getOrNull()
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching { getSystemService(Context.VIBRATOR_SERVICE) as Vibrator }.getOrNull()
+        }
+        vibrator = vib
+        if (vib != null && vib.hasVibrator()) {
+            runCatching {
+                val pattern = if (vibrateFirst15Sec) {
+                    longArrayOf(0L, 650L, 350L)
+                } else {
+                    longArrayOf(0L, 450L, 250L, 450L, 900L)
+                }
+                val repeatIdx = if (vibrateFirst15Sec || loop) 0 else -1
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vib.vibrate(VibrationEffect.createWaveform(pattern, if (loop) 0 else -1), attrs)
+                    @Suppress("DEPRECATION")
+                    vib.vibrate(VibrationEffect.createWaveform(pattern, repeatIdx), attrs)
                 } else {
                     @Suppress("DEPRECATION")
-                    vib.vibrate(pattern, if (loop) 0 else -1)
+                    vib.vibrate(pattern, repeatIdx)
+                }
+                if (vibrateFirst15Sec) {
+                    vibHandler.postDelayed(stopVibrationRunnable, 15_000L)
                 }
             }
         }
@@ -632,7 +666,14 @@ class AlarmActivity : Activity() {
             runCatching {
                 player = MediaPlayer().apply {
                     setAudioAttributes(attrs)
-                    setDataSource(this@AlarmActivity, primaryUri)
+                    if (primaryUri.scheme == "asset") {
+                        val assetName = primaryUri.toString().removePrefix("asset://").trimStart('/')
+                        val afd = assets.openFd(assetName)
+                        setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                        afd.close()
+                    } else {
+                        setDataSource(this@AlarmActivity, primaryUri)
+                    }
                     isLooping = loop
                     if (!loop) {
                         setOnCompletionListener { runOnUiThread { finishAlarmAndReschedule(stoppedByUser = true) } }
@@ -672,7 +713,7 @@ class AlarmActivity : Activity() {
         if (isDismissed) return
         isDismissed = true
         timer?.cancel()
-        runCatching { vibrator?.cancel() }
+        stopVibrationOnly()
         runCatching {
             player?.stop()
             player?.release()
@@ -701,7 +742,7 @@ class AlarmActivity : Activity() {
 
     override fun onDestroy() {
         timer?.cancel()
-        runCatching { vibrator?.cancel() }
+        stopVibrationOnly()
         runCatching { player?.release() }
         removeSplashWindow()
         super.onDestroy()

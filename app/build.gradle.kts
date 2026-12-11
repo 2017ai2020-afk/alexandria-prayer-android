@@ -31,7 +31,7 @@ android {
     }
 
     aaptOptions {
-        noCompress("dat", "json")
+        noCompress("dat", "json", "mp3")
     }
 }
 
