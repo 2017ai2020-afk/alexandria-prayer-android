@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Waktu Solat</string>
+    <string name="tagline">Bersedia untuk solat</string>
+    <string name="tab_schedule">Jadual</string>
+    <string name="tab_quran">Al-Quran</string>
+    <string name="tab_qibla">Kiblat</string>
+    <string name="btn_stop_alarm">Hentikan Penggera</string>
+    <string name="btn_stop_adhan">Hentikan Azan</string>
+    <string name="alarm_channel_name">Penggera Solat (Keutamaan Tinggi)</string>
+    <string name="reminder_channel_name">Peringatan Cuti &amp; Acara</string>
+    <string name="prayer_in_minutes">%1$s dalam %2$d minit</string>
+</resources>

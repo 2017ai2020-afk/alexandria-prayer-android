@@ -8,10 +8,13 @@ import android.os.Build
 
 object AlarmScheduler {
     private const val REQ_CODE = 515
+    private const val REMINDER_REQ_CODE = 525
 
     fun scheduleNext(context: Context) {
         val internetNowMs = SntpSync.exactInternetNowMs(context)
         AlexandriaSchedule.ensureDefaultSchedule(context, internetNowMs)
+        scheduleNextReminder(context)
+
         val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         val leadMin = settings.getInt("lead_minutes", 15).coerceIn(5, 60)
         val durationMin = settings.getInt("duration_minutes", 2).let { if (it == 4 || it == 6) it else 2 }
@@ -31,7 +34,7 @@ object AlarmScheduler {
             return
         }
 
-        val delayMs = (target.alarmUtcMs - internetNowMs).coerceAtLeast(1000L)
+        val delayMs = (target.alarmUtcMs - internetNowMs).coerceAtLeast(20L)
         val triggerWallMs = System.currentTimeMillis() + delayMs
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
@@ -43,6 +46,7 @@ object AlarmScheduler {
         fireIntent.putExtra("lead_minutes", leadMin)
         fireIntent.putExtra("alarm_mode", target.mode)
         fireIntent.putExtra("duration_minutes", durationMin)
+        fireIntent.putExtra("alarm_target_utc_ms", target.alarmUtcMs)
 
         val firePending = PendingIntent.getBroadcast(
             context,
@@ -60,5 +64,45 @@ object AlarmScheduler {
 
         val info = AlarmManager.AlarmClockInfo(triggerWallMs, showPending)
         am.setAlarmClock(info, firePending)
+    }
+
+    fun scheduleNextReminder(context: Context) {
+        val internetNowMs = SntpSync.exactInternetNowMs(context)
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val remIntent = Intent(context, AlarmReceiver::class.java)
+        val existing = PendingIntent.getBroadcast(
+            context,
+            REMINDER_REQ_CODE,
+            remIntent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val target = AlexandriaSchedule.nextReminderTarget(context, internetNowMs)
+        if (target == null) {
+            if (existing != null) am.cancel(existing)
+            return
+        }
+
+        val delayMs = (target.triggerUtcMs - internetNowMs).coerceAtLeast(1000L)
+        val triggerWallMs = System.currentTimeMillis() + delayMs
+
+        remIntent.putExtra("alarm_mode", "reminder")
+        remIntent.putExtra("rem_key", target.key)
+        remIntent.putExtra("rem_title", target.title)
+        remIntent.putExtra("rem_cat", target.category)
+        remIntent.putExtra("rem_slot", target.slotLabel)
+
+        val pending = PendingIntent.getBroadcast(
+            context,
+            REMINDER_REQ_CODE,
+            remIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms()) {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerWallMs, pending)
+        } else {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerWallMs, pending)
+        }
     }
 }

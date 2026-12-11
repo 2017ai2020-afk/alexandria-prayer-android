@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Heures de Prière</string>
+    <string name="tagline">Préparez-vous à prier</string>
+    <string name="tab_schedule">Horaires</string>
+    <string name="tab_quran">Coran</string>
+    <string name="tab_qibla">Qibla</string>
+    <string name="btn_stop_alarm">Arrêter l\'alarme</string>
+    <string name="btn_stop_adhan">Arrêter l\'Adhan</string>
+    <string name="alarm_channel_name">Alarme de Prière (Haute Priorité)</string>
+    <string name="reminder_channel_name">Rappels de Fêtes et Événements</string>
+    <string name="prayer_in_minutes">%1$s dans %2$d minutes</string>
+</resources>

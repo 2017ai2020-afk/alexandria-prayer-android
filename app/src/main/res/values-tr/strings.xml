@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Namaz Vakitleri</string>
+    <string name="tagline">Namaza hazırlan</string>
+    <string name="tab_schedule">Vakitler</string>
+    <string name="tab_quran">Kur\'an</string>
+    <string name="tab_qibla">Kıble</string>
+    <string name="btn_stop_alarm">Alarmı Durdur</string>
+    <string name="btn_stop_adhan">Ezanı Durdur</string>
+    <string name="alarm_channel_name">Namaz Alarmı (Yüksek Öncelik)</string>
+    <string name="reminder_channel_name">Tatil ve Etkinlik Hatırlatıcıları</string>
+    <string name="prayer_in_minutes">%1$s %2$d dakika sonra</string>
+</resources>

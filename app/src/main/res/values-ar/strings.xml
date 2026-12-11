@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">مواقيت الصلاة</string>
+    <string name="tagline">استعد للصلاة</string>
+    <string name="tab_schedule">المواقيت</string>
+    <string name="tab_quran">القرآن</string>
+    <string name="tab_qibla">القبلة</string>
+    <string name="btn_stop_alarm">إيقاف المنبه</string>
+    <string name="btn_stop_adhan">إيقاف الأذان</string>
+    <string name="alarm_channel_name">منبه الصلاة (أولوية قصوى)</string>
+    <string name="reminder_channel_name">تذكير العطلات والمناسبات</string>
+    <string name="prayer_in_minutes">%1$s بعد %2$d دقيقة</string>
+</resources>

@@ -31,11 +31,23 @@ data class PrayerTarget(
     val mode: String = "pre"
 )
 
+data class ReminderTarget(
+    val key: String,
+    val title: String,
+    val category: String,
+    val slotLabel: String,
+    val dayBeforeKey: String,
+    val triggerUtcMs: Long
+)
+
 object AlexandriaSchedule {
     private const val PREFS = "alex_schedule_prefs"
     private const val KEY_WEEK_JSON = "week_json"
     private const val KEY_PLACE_NAME = "place_name"
     private const val KEY_PLACE_TZ = "place_tz"
+    private const val KEY_LAT = "place_lat"
+    private const val KEY_LNG = "place_lng"
+    private const val KEY_IS_EGYPT = "place_is_egypt"
     private const val KEY_SUNRISE = "sunrise"
     private const val KEY_HIJRI = "hijri"
     private const val KEY_METHOD = "method_name"
@@ -273,9 +285,15 @@ object AlexandriaSchedule {
 
         if (out.length() == 0) return false
 
+        val targetLat = known?.lat ?: firstMeta.optDouble("latitude", 31.2001)
+        val targetLng = known?.lng ?: firstMeta.optDouble("longitude", 29.9187)
+
         prefs.edit()
             .putString(KEY_PLACE_NAME, targetPlace)
             .putString(KEY_PLACE_TZ, tzId)
+            .putFloat(KEY_LAT, targetLat.toFloat())
+            .putFloat(KEY_LNG, targetLng.toFloat())
+            .putBoolean(KEY_IS_EGYPT, isEgypt)
             .putString(KEY_WEEK_JSON, out.toString())
             .putString(KEY_SUNRISE, todaySunrise)
             .putString(KEY_HIJRI, todayHijri)
@@ -351,6 +369,9 @@ object AlexandriaSchedule {
         prefs.edit()
             .putString(KEY_PLACE_NAME, placeName)
             .putString(KEY_PLACE_TZ, tzId)
+            .putFloat(KEY_LAT, lat.toFloat())
+            .putFloat(KEY_LNG, lng.toFloat())
+            .putBoolean(KEY_IS_EGYPT, isEgypt)
             .putString(KEY_WEEK_JSON, out.toString())
             .putString(KEY_SUNRISE, firstSunrise)
             .putString(KEY_HIJRI, "Offline Astronomical Schedule")
@@ -467,11 +488,11 @@ object AlexandriaSchedule {
                 val pretty = dispFmt.format(Date(prayerMs))
 
                 val preMs = prayerMs - leadMs
-                if (preMs > internetNowMs + 1000L) {
+                if (preMs > internetNowMs) {
                     val cand = PrayerTarget(p, prayerMs, preMs, placeName, pretty, "pre")
                     if (best == null || cand.alarmUtcMs < best.alarmUtcMs) best = cand
                 }
-                if (prayerMs > internetNowMs + 1000L) {
+                if (prayerMs > internetNowMs) {
                     val cand = PrayerTarget(p, prayerMs, prayerMs, placeName, pretty, "adhan")
                     if (best == null || cand.alarmUtcMs < best.alarmUtcMs) best = cand
                 }
@@ -479,9 +500,96 @@ object AlexandriaSchedule {
             if (isSunriseBackupArmedToday(context, internetNowMs) && dateKey == todayDateKey(context, internetNowMs)) {
                 val sr24 = day.optString("Sunrise", savedSunrise(context))
                 val srMs = parser.parse(dateKey + " " + sr24)?.time
-                if (srMs != null && srMs > internetNowMs + 1000L) {
+                if (srMs != null && srMs > internetNowMs) {
                     val cand = PrayerTarget("Sunrise", srMs, srMs, placeName, dispFmt.format(Date(srMs)), "sunrise-backup")
                     if (best == null || cand.alarmUtcMs < best.alarmUtcMs) best = cand
+                }
+            }
+        }
+        return best
+    }
+
+    fun shiftDateKey(dateKey: String, deltaDays: Int): String {
+        val parts = dateKey.split("-")
+        if (parts.size != 3) return dateKey
+        val y = parts[0].toIntOrNull() ?: return dateKey
+        val m = parts[1].toIntOrNull() ?: return dateKey
+        val d = parts[2].toIntOrNull() ?: return dateKey
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(y, m - 1, d, 12, 0, 0)
+            add(Calendar.DAY_OF_MONTH, deltaDays)
+        }
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(cal.time)
+    }
+
+    fun prayerTimestampForDate(context: Context, dateKey: String, prayerName: String): Long? {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val tzId = prefs.getString(KEY_PLACE_TZ, "Africa/Cairo") ?: "Africa/Cairo"
+        val tz = TimeZone.getTimeZone(tzId)
+        val parser = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { timeZone = tz }
+
+        val raw = prefs.getString(KEY_WEEK_JSON, null)
+        if (!raw.isNullOrEmpty()) {
+            val arr = runCatching { JSONArray(raw) }.getOrNull()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    if (obj.optString("dateKey") == dateKey) {
+                        val t24 = obj.optString(prayerName, "")
+                        if (t24.isNotEmpty()) {
+                            parser.parse(dateKey + " " + t24)?.time?.let { return it }
+                        }
+                    }
+                }
+            }
+        }
+
+        val lat = prefs.getFloat(KEY_LAT, 31.2001f).toDouble()
+        val lng = prefs.getFloat(KEY_LNG, 29.9187f).toDouble()
+        val isEgypt = prefs.getBoolean(KEY_IS_EGYPT, tzId == "Africa/Cairo")
+        val calcObj = runCatching { computeAstronomicalDay(dateKey, lat, lng, tz, isEgypt).first }.getOrNull()
+            ?: return null
+        val t24 = calcObj.optString(prayerName, "")
+        if (t24.isEmpty()) return null
+        return parser.parse(dateKey + " " + t24)?.time
+    }
+
+    fun nextReminderTarget(context: Context, internetNowMs: Long): ReminderTarget? {
+        val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val raw = settings.getString("pinned_reminders_json", null) ?: return null
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return null
+        if (arr.length() == 0) return null
+
+        val sentRaw = settings.getString("sent_reminder_keys_json", null)
+        val sentSet = HashSet<String>()
+        if (!sentRaw.isNullOrEmpty()) {
+            runCatching { JSONArray(sentRaw) }.getOrNull()?.let { sa ->
+                for (i in 0 until sa.length()) sentSet.add(sa.optString(i))
+            }
+        }
+
+        var best: ReminderTarget? = null
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val id = item.optString("id", "")
+            val dateKey = item.optString("dateKey", "")
+            val cat = item.optString("category", "custom")
+            val title = item.optString("title", "").trim()
+            if (id.isEmpty() || dateKey.length != 10 || title.isEmpty()) continue
+
+            val dayBefore = shiftDateKey(dateKey, -1)
+            for (slot in listOf("Fajr", "Maghrib")) {
+                val rKey = "rem:" + id + ":" + slot.lowercase(Locale.US) + ":" + dayBefore
+                if (sentSet.contains(rKey)) continue
+                val triggerMs = prayerTimestampForDate(context, dayBefore, slot) ?: continue
+                if (triggerMs > internetNowMs + 1000L) {
+                    val cand = ReminderTarget(rKey, title, cat, slot, dayBefore, triggerMs)
+                    if (best == null || cand.triggerUtcMs < best.triggerUtcMs) {
+                        best = cand
+                    }
                 }
             }
         }

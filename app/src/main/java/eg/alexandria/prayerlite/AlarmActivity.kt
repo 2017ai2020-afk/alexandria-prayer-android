@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
@@ -17,6 +18,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CountDownTimer
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.provider.Settings
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
@@ -37,6 +41,10 @@ class AlarmActivity : Activity() {
     private var timer: CountDownTimer? = null
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
+    private var sysWindowManager: WindowManager? = null
+    private var overlayWindowView: View? = null
+    private var vibrator: Vibrator? = null
+    private var isDismissed = false
     private var enteredCode = ""
     private var currentAlarmMode = "pre"
     private var currentPrayerId = "Prayer"
@@ -44,20 +52,57 @@ class AlarmActivity : Activity() {
     private fun dp(v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 
+    private fun attachSplashWindow(rootSplash: View) {
+        if (Settings.canDrawOverlays(this)) {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_SYSTEM_ERROR
+            }
+            @Suppress("DEPRECATION")
+            val flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                overlayType,
+                flags,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+            }
+            val added = runCatching {
+                wm.addView(rootSplash, lp)
+                sysWindowManager = wm
+                overlayWindowView = rootSplash
+            }.isSuccess
+            if (added) {
+                setContentView(View(this).apply { setBackgroundColor(Color.parseColor("#0D5F56")) })
+                return
+            }
+        }
+        setContentView(rootSplash)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-            )
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        @Suppress("DEPRECATION")
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+        )
         window.statusBarColor = Color.parseColor("#0D5F56")
 
         val rawName = intent.getStringExtra("prayer_name") ?: "Prayer"
@@ -68,8 +113,15 @@ class AlarmActivity : Activity() {
         val cleanPrayerId = rawName.substringBefore(" ").trim()
         currentPrayerId = cleanPrayerId
         val isFri = AlexandriaSchedule.isFridayInSavedZone(this, SntpSync.exactInternetNowMs(this))
-        val prayerName = if (cleanPrayerId == "Dhuhr" && isFri) "Al-Jumu'ah" else rawName
         val prefs = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val isAr = AppLocale.isAr(this)
+        val isRtl = AppLocale.isRtlLang()
+        val isArScript = isAr || AppLocale.isArScript()
+        val prayerName = if (isTest) {
+            AppLocale.trPrayerName(cleanPrayerId, isFri, isAr) + " (" + AppLocale.tr(isAr, "Test", "تجربة") + ")"
+        } else {
+            AppLocale.trPrayerName(cleanPrayerId, isFri, isAr)
+        }
         val expectedCode = prefs.getString("stop_code", "1234") ?: "1234"
         val leadMin = intent.getIntExtra("lead_minutes", prefs.getInt("lead_minutes", 15))
         val rawDur = intent.getIntExtra("duration_minutes", prefs.getInt("duration_minutes", 2))
@@ -98,7 +150,7 @@ class AlarmActivity : Activity() {
             }
         }
 
-        val placeName = AlexandriaSchedule.savedPlaceName(this)
+        val placeName = AppLocale.trCityName(AlexandriaSchedule.savedPlaceName(this), isAr)
 
         val rootBg = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -113,6 +165,7 @@ class AlarmActivity : Activity() {
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            layoutDirection = if (isRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(20), dp(24), dp(20), dp(24))
         }
@@ -146,12 +199,12 @@ class AlarmActivity : Activity() {
                 text = prayerName
                 textSize = 38f
                 typeface = Typeface.create("sans-serif", Typeface.BOLD)
-                letterSpacing = -0.02f
+                letterSpacing = if (isArScript) 0f else -0.02f
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
             })
             container.addView(TextView(this).apply {
-                text = if (prayerTimeStr.isNotEmpty()) "$prayerTimeStr · $placeName" else placeName
+                text = if (prayerTimeStr.isNotEmpty()) prayerTimeStr + " · " + placeName else placeName
                 textSize = 16f
                 setTypeface(Typeface.DEFAULT_BOLD)
                 setTextColor(Color.parseColor("#FDE68A"))
@@ -159,8 +212,46 @@ class AlarmActivity : Activity() {
                 setPadding(0, dp(8), 0, dp(30))
             })
 
+            val adhanTimerCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(20), dp(14), dp(20), dp(14))
+                background = GradientDrawable().apply {
+                    setColor(Color.argb(28, 255, 255, 255))
+                    cornerRadius = dp(22).toFloat()
+                    setStroke(dp(1), Color.argb(64, 255, 255, 255))
+                }
+            }
+            adhanTimerCard.addView(TextView(this).apply {
+                text = AppLocale.tr(isAr, "Adhan Playing", "الأذان يصدح الآن")
+                textSize = 13f
+                setTypeface(Typeface.DEFAULT_BOLD)
+                setTextColor(Color.parseColor("#D1FAE5"))
+                gravity = Gravity.CENTER
+            })
+            val adhanClockTv = TextView(this).apply {
+                text = "03:00"
+                textSize = 36f
+                setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                fontFeatureSettings = "tnum"
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(2), 0, dp(8))
+            }
+            adhanTimerCard.addView(adhanClockTv)
+            val adhanProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 180
+                progress = 180
+                progressTintList = ColorStateList.valueOf(Color.parseColor("#FDE68A"))
+                progressBackgroundTintList = ColorStateList.valueOf(Color.argb(60, 255, 255, 255))
+            }
+            adhanTimerCard.addView(adhanProgress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(7)))
+            container.addView(adhanTimerCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(22)
+            })
+
             val dismissBtn = Button(this).apply {
-                text = "Stop Adhan"
+                text = AppLocale.tr(isAr, "Stop Adhan", "إيقاف الأذان")
                 isAllCaps = false
                 textSize = 16f
                 setTypeface(Typeface.DEFAULT_BOLD)
@@ -176,13 +267,20 @@ class AlarmActivity : Activity() {
             container.addView(dismissBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
             scrollView.addView(container)
-            setContentView(scrollView)
+            attachSplashWindow(scrollView)
 
             val gain = maxVolPct / 100f
             startAlarmSound(uri, gain, loop = false)
-            // Fallback guard so splash never stays open indefinitely if system sound loops internally
-            timer = object : CountDownTimer(300_000L, 60_000L) {
-                override fun onTick(msLeft: Long) {}
+            val adhanSec = ((player?.duration ?: 180_000) / 1000).coerceIn(10, 360)
+            adhanProgress.max = adhanSec
+            adhanProgress.progress = adhanSec
+            adhanClockTv.text = String.format(Locale.US, "%02d:%02d", adhanSec / 60, adhanSec % 60)
+            timer = object : CountDownTimer(adhanSec * 1000L, 1000L) {
+                override fun onTick(msLeft: Long) {
+                    val sec = (msLeft / 1000L).toInt().coerceIn(0, adhanSec)
+                    adhanClockTv.text = String.format(Locale.US, "%02d:%02d", sec / 60, sec % 60)
+                    adhanProgress.progress = sec
+                }
                 override fun onFinish() = finishAlarmAndReschedule()
             }.start()
             return
@@ -213,20 +311,24 @@ class AlarmActivity : Activity() {
         })
 
         container.addView(TextView(this).apply {
-            text = "Prayer Times"
+            text = AppLocale.tr(isAr, "Prayer Times", "مواقيت الصلاة")
             textSize = 28f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            letterSpacing = -0.02f
+            letterSpacing = if (isArScript) 0f else -0.02f
             includeFontPadding = false
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
         })
         container.addView(TextView(this).apply {
-            text = if (alarmMode == "sunrise-backup") "Wake up before sunrise" else "Get ready to pray"
-            isAllCaps = true
-            textSize = 12f
+            text = if (alarmMode == "sunrise-backup") {
+                AppLocale.tr(isAr, "Wake up before sunrise", "استيقظ قبل الشروق")
+            } else {
+                AppLocale.tr(isAr, "Get ready to pray", "استعد للصلاة")
+            }
+            isAllCaps = !isArScript
+            textSize = if (isArScript) 14f else 12f
             setTypeface(Typeface.DEFAULT_BOLD)
-            letterSpacing = 0.22f
+            letterSpacing = if (isArScript) 0f else 0.22f
             setTextColor(Color.parseColor("#FDE68A"))
             gravity = Gravity.CENTER
             setPadding(0, dp(4), 0, dp(12))
@@ -234,10 +336,9 @@ class AlarmActivity : Activity() {
 
         // Prayer Reminder Pill / Time Info
         val detailText = when {
-            isTest -> "Test Alarm · $placeName"
-            alarmMode == "sunrise-backup" -> "Sunrise Backup ($prayerTimeStr)"
-            prayerTimeStr.isNotEmpty() -> "$leadMin min before $prayerName ($prayerTimeStr)"
-            else -> "$leadMin min before $prayerName"
+            isTest -> AppLocale.tr(isAr, "Test Alarm", "منبه تجريبي") + " · " + placeName
+            alarmMode == "sunrise-backup" -> AppLocale.tr(isAr, "Sunrise Backup", "منبه احتياطي للشروق") + " (" + prayerTimeStr + ")"
+            else -> AppLocale.formatMinutesBeforePrayer(leadMin, prayerName, prayerTimeStr, isAr)
         }
         container.addView(TextView(this).apply {
             text = detailText
@@ -267,10 +368,10 @@ class AlarmActivity : Activity() {
             }
         }
         clockCard.addView(TextView(this).apply {
-            text = "AUTO-STOPS IN"
+            text = AppLocale.tr(isAr, "AUTO-STOPS IN", "يتوقف تلقائياً خلال")
             textSize = 13f
             setTypeface(Typeface.DEFAULT_BOLD)
-            letterSpacing = 0.18f
+            letterSpacing = if (isArScript) 0f else 0.18f
             setTextColor(Color.parseColor("#D1FAE5"))
             gravity = Gravity.CENTER
         })
@@ -300,7 +401,7 @@ class AlarmActivity : Activity() {
 
         // Stop-code Prompt & Controls
         container.addView(TextView(this).apply {
-            text = "Enter stop code"
+            text = AppLocale.tr(isAr, "Enter stop code", "أدخل رمز الإيقاف")
             textSize = 16f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -308,7 +409,7 @@ class AlarmActivity : Activity() {
         })
 
         val errorLabel = TextView(this).apply {
-            text = "Incorrect code — try again"
+            text = AppLocale.tr(isAr, "Incorrect code — try again", "الرمز غير صحيح — حاول مجدداً")
             textSize = 13f
             setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(Color.parseColor("#FECACA"))
@@ -322,6 +423,7 @@ class AlarmActivity : Activity() {
             val dotViews = ArrayList<TextView>()
             val dotsRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
                 gravity = Gravity.CENTER
             }
             for (i in expectedCode.indices) {
@@ -375,14 +477,16 @@ class AlarmActivity : Activity() {
                 refreshDots()
             }
 
+            val clearLbl = AppLocale.tr(isAr, "Clear", "مسح")
             val rows = listOf(
                 listOf("1", "2", "3"),
                 listOf("4", "5", "6"),
                 listOf("7", "8", "9"),
-                listOf("Clear", "0", "⌫")
+                listOf(clearLbl, "0", "⌫")
             )
             val padWrap = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
             }
             for (r in rows) {
                 val rowLayout = LinearLayout(this).apply {
@@ -392,9 +496,9 @@ class AlarmActivity : Activity() {
                     val keyBtn = Button(this).apply {
                         text = lbl
                         isAllCaps = false
-                        textSize = if (lbl == "Clear") 14f else 21f
+                        textSize = if (lbl == clearLbl) 14f else 21f
                         setTypeface(Typeface.DEFAULT_BOLD)
-                        setTextColor(if (lbl == "Clear" || lbl == "⌫") Color.parseColor("#FDE68A") else Color.WHITE)
+                        setTextColor(if (lbl == clearLbl || lbl == "⌫") Color.parseColor("#FDE68A") else Color.WHITE)
                         background = GradientDrawable().apply {
                             setColor(Color.argb(34, 255, 255, 255))
                             cornerRadius = dp(14).toFloat()
@@ -402,7 +506,7 @@ class AlarmActivity : Activity() {
                         }
                         setOnClickListener {
                             when (lbl) {
-                                "Clear" -> {
+                                clearLbl -> {
                                     enteredCode = ""
                                     errorLabel.visibility = View.GONE
                                     refreshDots()
@@ -427,7 +531,7 @@ class AlarmActivity : Activity() {
             container.addView(padWrap, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         } else {
             val codeInput = EditText(this).apply {
-                hint = "Enter stop code"
+                hint = AppLocale.tr(isAr, "Enter stop code", "أدخل رمز الإيقاف")
                 setHintTextColor(Color.argb(170, 255, 255, 255))
                 setTextColor(Color.WHITE)
                 textSize = 18f
@@ -441,7 +545,7 @@ class AlarmActivity : Activity() {
                 }
             }
             val stopBtn = Button(this).apply {
-                text = "Stop Alarm"
+                text = AppLocale.tr(isAr, "Stop Alarm", "إيقاف المنبه")
                 isAllCaps = false
                 textSize = 16f
                 setTypeface(Typeface.DEFAULT_BOLD)
@@ -469,7 +573,7 @@ class AlarmActivity : Activity() {
         }
 
         scrollView.addView(container)
-        setContentView(scrollView)
+        attachSplashWindow(scrollView)
 
         val targetGain = maxVolPct / 100f
         startAlarmSound(uri, if (gentleFade) targetGain * 0.15f else targetGain, loop = true)
@@ -496,11 +600,29 @@ class AlarmActivity : Activity() {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
 
-        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audioManager = am
+        val inCall = am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION
+        val focusMode = if (inCall) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
+        focusRequest = AudioFocusRequest.Builder(focusMode)
             .setAudioAttributes(attrs)
             .build()
-            .also { audioManager?.requestAudioFocus(it) }
+            .also { am.requestAudioFocus(it) }
+
+        @Suppress("DEPRECATION")
+        val vib = runCatching { getSystemService(Context.VIBRATOR_SERVICE) as Vibrator }.getOrNull()
+        vibrator = vib
+        if (vib != null) {
+            runCatching {
+                val pattern = longArrayOf(0L, 450L, 250L, 450L, 900L)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vib.vibrate(VibrationEffect.createWaveform(pattern, if (loop) 0 else -1), attrs)
+                } else {
+                    @Suppress("DEPRECATION")
+                    vib.vibrate(pattern, if (loop) 0 else -1)
+                }
+            }
+        }
 
         val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
@@ -539,14 +661,25 @@ class AlarmActivity : Activity() {
         }
     }
 
+    private fun removeSplashWindow() {
+        overlayWindowView?.let { v ->
+            runCatching { sysWindowManager?.removeViewImmediate(v) }
+        }
+        overlayWindowView = null
+    }
+
     private fun finishAlarmAndReschedule(stoppedByUser: Boolean = true) {
+        if (isDismissed) return
+        isDismissed = true
         timer?.cancel()
+        runCatching { vibrator?.cancel() }
         runCatching {
             player?.stop()
             player?.release()
         }
         player = null
         focusRequest?.let { audioManager?.abandonAudioFocusRequest(it) }
+        removeSplashWindow()
         (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(700)
         val nowMs = SntpSync.exactInternetNowMs(this)
         if (currentAlarmMode == "pre" && currentPrayerId.equals("Fajr", ignoreCase = true)) {
@@ -558,9 +691,19 @@ class AlarmActivity : Activity() {
         finish()
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (isDismissed) {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
+        }
+    }
+
     override fun onDestroy() {
         timer?.cancel()
+        runCatching { vibrator?.cancel() }
         runCatching { player?.release() }
+        removeSplashWindow()
         super.onDestroy()
     }
 }

@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Prayer Times</string>
+    <string name="tagline">Get ready to pray</string>
+    <string name="tab_schedule">Schedule</string>
+    <string name="tab_quran">Quran</string>
+    <string name="tab_qibla">Qibla</string>
+    <string name="btn_stop_alarm">Stop Alarm</string>
+    <string name="btn_stop_adhan">Stop Adhan</string>
+    <string name="alarm_channel_name">Prayer Alarm (High Priority)</string>
+    <string name="reminder_channel_name">Holiday &amp; Event Reminders</string>
+    <string name="prayer_in_minutes">%1$s in %2$d minutes</string>
 </resources>

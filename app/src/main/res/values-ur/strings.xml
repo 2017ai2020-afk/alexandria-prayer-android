@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">اوقاتِ نماز</string>
+    <string name="tagline">نماز کے لیے تیار ہوں</string>
+    <string name="tab_schedule">اوقات</string>
+    <string name="tab_quran">قرآن</string>
+    <string name="tab_qibla">قبلہ</string>
+    <string name="btn_stop_alarm">الارم بند کریں</string>
+    <string name="btn_stop_adhan">اذان بند کریں</string>
+    <string name="alarm_channel_name">نماز کا الارم</string>
+    <string name="reminder_channel_name">تعطیلات اور تقریب یاددہانی</string>
+    <string name="prayer_in_minutes">%1$s %2$d منٹ بعد</string>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Время молитв</string>
+    <string name="tagline">Готовьтесь к молитве</string>
+    <string name="tab_schedule">Расписание</string>
+    <string name="tab_quran">Коран</string>
+    <string name="tab_qibla">Кибла</string>
+    <string name="btn_stop_alarm">Остановить будильник</string>
+    <string name="btn_stop_adhan">Остановить Азан</string>
+    <string name="alarm_channel_name">Будильник молитв (Высокий приоритет)</string>
+    <string name="reminder_channel_name">Напоминания о праздниках</string>
+    <string name="prayer_in_minutes">%1$s через %2$d мин</string>
+</resources>

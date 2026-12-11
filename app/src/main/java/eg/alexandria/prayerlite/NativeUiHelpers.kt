@@ -29,6 +29,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import java.util.Locale
 
 data class AppPalette(
     val dark: Boolean,
@@ -107,6 +108,1919 @@ fun appPalette(dark: Boolean): AppPalette = if (dark) {
         dangerBorder = Color.parseColor("#FECDD3"),
         dangerText = Color.parseColor("#BE123C"),
         navBg = Color.parseColor("#FAFBF8")
+    )
+}
+
+object AppLocale {
+    const val PREF_KEY = "app_lang"
+
+    val SUPPORTED_LANGS: List<Pair<String, String>> = listOf(
+        "en" to "English",
+        "ar" to "العربية",
+        "id" to "Indonesia",
+        "ms" to "Melayu",
+        "tr" to "Türkçe",
+        "ur" to "اردو",
+        "fr" to "Français",
+        "ru" to "Русский"
+    )
+
+    @Volatile
+    var activeLang: String = "en"
+
+    fun normalizeLang(raw: String?): String = when (raw) {
+        "en", "ar", "id", "ms", "tr", "ur", "fr", "ru" -> raw
+        else -> "en"
+    }
+
+    fun getLang(ctx: Context): String =
+        normalizeLang(
+            ctx.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+                .getString(PREF_KEY, "en")
+        )
+
+    fun syncLang(ctx: Context): String {
+        val l = getLang(ctx)
+        activeLang = l
+        return l
+    }
+
+    fun isAr(ctx: Context): Boolean = syncLang(ctx) == "ar"
+
+    fun isRtlLang(lang: String = activeLang): Boolean = lang == "ar" || lang == "ur"
+
+    fun isArScript(lang: String = activeLang): Boolean = lang == "ar" || lang == "ur"
+
+    fun localeFor(lang: String = activeLang): Locale = when (lang) {
+        "ar" -> Locale("ar")
+        "id" -> Locale("in")
+        "ms" -> Locale("ms")
+        "tr" -> Locale("tr")
+        "ur" -> Locale("ur")
+        "fr" -> Locale.FRENCH
+        "ru" -> Locale("ru")
+        else -> Locale.US
+    }
+
+    fun setLang(ctx: Context, lang: String) {
+        val norm = normalizeLang(lang)
+        activeLang = norm
+        ctx.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putString(PREF_KEY, norm)
+            .apply()
+    }
+
+    fun tr(ar: Boolean, enStr: String, arStr: String): String {
+        val lang = if (ar && activeLang == "en") "ar" else activeLang
+        if (lang == "ar") return arStr
+        if (lang == "en") return enStr
+        return trDynamic(lang, enStr) ?: LANG_MAP[lang]?.get(enStr) ?: enStr
+    }
+
+    private fun trDynamic(lang: String, s: String): String? {
+        if (s.startsWith("Next · ") && s.contains(" (−")) {
+            val mid = s.removePrefix("Next · ")
+            val p = mid.substringBefore(" (−")
+            val mins = mid.substringAfter(" (−").substringBefore("m)")
+            return when (lang) {
+                "id" -> "Berikut · $p (−${mins}m)"
+                "ms" -> "Seterusnya · $p (−${mins}m)"
+                "tr" -> "Sonraki · $p (−${mins} dk)"
+                "ur" -> "اگلا · $p (−$mins منٹ)"
+                "fr" -> "Prochain · $p (−${mins}m)"
+                "ru" -> "След. · $p (−${mins} мин)"
+                else -> null
+            }
+        }
+        if (s.startsWith("Rings ") && s.endsWith("m max with stop code")) {
+            val d = s.removePrefix("Rings ").removeSuffix("m max with stop code")
+            return when (lang) {
+                "id" -> "Berbunyi maks $d mnt dengan kode henti"
+                "ms" -> "Berbunyi maks $d m dengan kod henti"
+                "tr" -> "Durdurma koduyla en fazla $d dk çalar"
+                "ur" -> "اسٹاپ کوڈ کے ساتھ زیادہ سے زیادہ $d منٹ بجے گا"
+                "fr" -> "Sonne $d min max avec code d'arrêt"
+                "ru" -> "Звонит макс. $d мин с кодом остановки"
+                else -> null
+            }
+        }
+        if (s.startsWith("Rings ") && s.contains(" minutes max.")) {
+            val d = s.removePrefix("Rings ").substringBefore(" minutes max.")
+            return when (lang) {
+                "id" -> "Berbunyi maks $d menit. Hentikan lebih awal dengan kode henti."
+                "ms" -> "Berbunyi maks $d minit. Hentikan awal dengan kod henti."
+                "tr" -> "En fazla $d dakika çalar. Durdurma kodunuzla erken susturun."
+                "ur" -> "زیادہ سے زیادہ $d منٹ بجتا ہے۔ اپنے اسٹاپ کوڈ سے جلدی بند کریں۔"
+                "fr" -> "Sonne $d minutes max. Arrêtez plus tôt avec votre code d'arrêt."
+                "ru" -> "Звонит макс. $d мин. Отключите раньше кодом остановки."
+                else -> null
+            }
+        }
+        if (s.endsWith(" days saved")) {
+            val n = s.removeSuffix(" days saved").trim()
+            return when (lang) {
+                "id" -> "$n hari tersimpan"
+                "ms" -> "$n hari disimpan"
+                "tr" -> "$n gün kaydedildi"
+                "ur" -> "$n دن محفوظ"
+                "fr" -> "$n jours enregistrés"
+                "ru" -> "$n дн. сохранено"
+                else -> null
+            }
+        }
+        if (s.startsWith("Synced · ") && s.endsWith("s drift fixed")) {
+            val d = s.removePrefix("Synced · ").removeSuffix("s drift fixed")
+            return when (lang) {
+                "id" -> "Tersinkron · selisih ${d}d diperbaiki"
+                "ms" -> "Disegerakkan · ${d}s diselaraskan"
+                "tr" -> "Eşitlendi · ${d}sn fark düzeltildi"
+                "ur" -> "ہم آہنگ · ${d} سیکنڈ فرق درست"
+                "fr" -> "Synchro · écart ${d}s corrigé"
+                "ru" -> "Синхр. · сдвиг ${d}с исправлен"
+                else -> null
+            }
+        }
+        if (s.startsWith("Atomic NTP · ")) {
+            val rtt = s.removePrefix("Atomic NTP · ")
+            return when (lang) {
+                "id" -> "NTP Atom · $rtt"
+                "ms" -> "NTP Atom · $rtt"
+                "tr" -> "Atomik NTP · $rtt"
+                "ur" -> "ایٹمی NTP · $rtt"
+                "fr" -> "NTP Atomique · $rtt"
+                "ru" -> "Атомный NTP · $rtt"
+                else -> null
+            }
+        }
+        if (s.startsWith("Stop Sign: Ayah ")) {
+            val a = s.removePrefix("Stop Sign: Ayah ")
+            return when (lang) {
+                "id" -> "Tanda Henti: Ayat $a"
+                "ms" -> "Tanda Berhenti: Ayat $a"
+                "tr" -> "Durma İşareti: Ayet $a"
+                "ur" -> "توقف کی علامت: آیت $a"
+                "fr" -> "Marque d'arrêt : Verset $a"
+                "ru" -> "Закладка: Аят $a"
+                else -> null
+            }
+        }
+        if (s.startsWith("Remove Page ") && s.endsWith(" Bookmark")) {
+            val p = s.removePrefix("Remove Page ").removeSuffix(" Bookmark")
+            return when (lang) {
+                "id" -> "Hapus Penanda Hal. $p"
+                "ms" -> "Buang Penanda Hal. $p"
+                "tr" -> "Sayfa $p Yer İmini Kaldır"
+                "ur" -> "صفحہ $p کا نشان ہٹائیں"
+                "fr" -> "Retirer signet Page $p"
+                "ru" -> "Удалить закладку стр. $p"
+                else -> null
+            }
+        }
+        if (s.startsWith("+ Bookmark Page ")) {
+            val p = s.removePrefix("+ Bookmark Page ")
+            return when (lang) {
+                "id" -> "+ Tandai Hal. $p"
+                "ms" -> "+ Tanda Hal. $p"
+                "tr" -> "+ Sayfa $p Ekle"
+                "ur" -> "+ صفحہ $p نشان زد کریں"
+                "fr" -> "+ Marquer Page $p"
+                "ru" -> "+ В закладки стр. $p"
+                else -> null
+            }
+        }
+        if (s.startsWith("Page ")) {
+            val p = s.removePrefix("Page ")
+            return when (lang) {
+                "id" -> "Hal. $p"
+                "ms" -> "Hal. $p"
+                "tr" -> "Sayfa $p"
+                "ur" -> "صفحہ $p"
+                "fr" -> "Page $p"
+                "ru" -> "Стр. $p"
+                else -> null
+            }
+        }
+        if (s.startsWith("Juz ")) {
+            val j = s.removePrefix("Juz ")
+            return when (lang) {
+                "id" -> "Juz $j"
+                "ms" -> "Juzuk $j"
+                "tr" -> "Cüz $j"
+                "ur" -> "پارہ $j"
+                "fr" -> "Juz $j"
+                "ru" -> "Джуз $j"
+                else -> null
+            }
+        }
+        if (s.startsWith("Go p.")) {
+            val p = s.removePrefix("Go p.")
+            return when (lang) {
+                "id" -> "Ke hal. $p"
+                "ms" -> "Ke hal. $p"
+                "tr" -> "Sayfa $p"
+                "ur" -> "صفحہ $p"
+                "fr" -> "Page $p"
+                "ru" -> "Стр. $p"
+                else -> null
+            }
+        }
+        if (s.startsWith("Enable GPS once to lock Qibla for ")) {
+            val c = s.removePrefix("Enable GPS once to lock Qibla for ").removeSuffix(".")
+            return when (lang) {
+                "id" -> "Aktifkan GPS sekali untuk mengunci Kiblat di $c."
+                "ms" -> "Hidupkan GPS sekali untuk mengunci Kiblat di $c."
+                "tr" -> "$c için Kıbleyi kilitlemek üzere GPS'i bir kez açın."
+                "ur" -> "$c کے لیے قبلہ مقرر کرنے کو ایک بار GPS آن کریں۔"
+                "fr" -> "Activez le GPS une fois pour verrouiller la Qibla à $c."
+                "ru" -> "Включите GPS один раз для фиксации Киблы в $c."
+                else -> null
+            }
+        }
+        if (s.startsWith("Update Qibla GPS for ")) {
+            val c = s.removePrefix("Update Qibla GPS for ").removeSuffix("?")
+            return when (lang) {
+                "id" -> "Perbarui GPS Kiblat untuk $c?"
+                "ms" -> "Kemas kini GPS Kiblat untuk $c?"
+                "tr" -> "$c için Kıble GPS'i güncellensin mi?"
+                "ur" -> "$c کے لیے قبلہ GPS اپ ڈیٹ کریں؟"
+                "fr" -> "Mettre à jour le GPS Qibla pour $c ?"
+                "ru" -> "Обновить GPS Киблы для $c?"
+                else -> null
+            }
+        }
+        return null
+    }
+
+    fun formatPrayerInMinutes(displayPrayer: String, mins: Int, ar: Boolean): String = when (if (ar) "ar" else activeLang) {
+        "ar" -> "$displayPrayer بعد $mins دقيقة"
+        "id" -> "$displayPrayer dalam $mins menit"
+        "ms" -> "$displayPrayer dalam $mins minit"
+        "tr" -> "$displayPrayer $mins dakika sonra"
+        "ur" -> "$displayPrayer $mins منٹ بعد"
+        "fr" -> "$displayPrayer dans $mins minutes"
+        "ru" -> "$displayPrayer через $mins мин"
+        else -> "$displayPrayer in $mins minutes"
+    }
+
+    fun formatPrayerNow(displayPrayer: String, ar: Boolean): String = when (if (ar) "ar" else activeLang) {
+        "ar" -> "$displayPrayer · حان وقت الصلاة"
+        "id" -> "$displayPrayer · Waktunya Sholat"
+        "ms" -> "$displayPrayer · Masuk Waktu Solat"
+        "tr" -> "$displayPrayer · Namaz Vakti"
+        "ur" -> "$displayPrayer · نماز کا وقت ہو گیا"
+        "fr" -> "$displayPrayer · Heure de la prière"
+        "ru" -> "$displayPrayer · Время молитвы"
+        else -> "$displayPrayer · Time for Prayer"
+    }
+
+    fun formatMinutesBeforePrayer(leadMin: Int, prayerName: String, prayerTimeStr: String, ar: Boolean): String {
+        val timePart = if (prayerTimeStr.isNotEmpty()) " ($prayerTimeStr)" else ""
+        return when (if (ar) "ar" else activeLang) {
+            "ar" -> "باقي $leadMin دقيقة على $prayerName$timePart"
+            "id" -> "$leadMin menit sebelum $prayerName$timePart"
+            "ms" -> "$leadMin minit sebelum $prayerName$timePart"
+            "tr" -> "$prayerName vaktine $leadMin dakika kaldı$timePart"
+            "ur" -> "$prayerName سے $leadMin منٹ پہلے$timePart"
+            "fr" -> "$leadMin min avant $prayerName$timePart"
+            "ru" -> "За $leadMin мин до $prayerName$timePart"
+            else -> "$leadMin min before $prayerName$timePart"
+        }
+    }
+
+    fun formatTurnGuidance(right: Boolean, deg: Float, ar: Boolean): String {
+        val d = deg.roundToInt()
+        return when (if (ar) "ar" else activeLang) {
+            "ar" -> if (right) "استدر $d° يميناً" else "استدر $d° يساراً"
+            "id" -> if (right) "Putar $d° kanan" else "Putar $d° kiri"
+            "ms" -> if (right) "Pusing $d° kanan" else "Pusing $d° kiri"
+            "tr" -> if (right) "$d° sağa dönün" else "$d° sola dönün"
+            "ur" -> if (right) "$d° دائیں مڑیں" else "$d° بائیں مڑیں"
+            "fr" -> if (right) "Tourner $d° droite" else "Tourner $d° gauche"
+            "ru" -> if (right) "Поверните $d° вправо" else "Поверните $d° влево"
+            else -> if (right) "Turn $d° right" else "Turn $d° left"
+        }
+    }
+
+    fun formatTomorrowReminder(title: String, ar: Boolean): String = when (if (ar) "ar" else activeLang) {
+        "ar" -> "غداً: $title"
+        "id" -> "Besok: $title"
+        "ms" -> "Esok: $title"
+        "tr" -> "Yarın: $title"
+        "ur" -> "کل: $title"
+        "fr" -> "Demain : $title"
+        "ru" -> "Завтра: $title"
+        else -> "Tomorrow: $title"
+    }
+
+    fun formatReminderSub(catLabel: String, slotLabel: String, ar: Boolean): String = when (if (ar) "ar" else activeLang) {
+        "ar" -> "$catLabel · تنبيه $slotLabel قبل الموعد"
+        "id" -> "$catLabel · Pengingat $slotLabel sehari sebelumnya"
+        "ms" -> "$catLabel · Peringatan $slotLabel sehari sebelum"
+        "tr" -> "$catLabel · Bir gün önce $slotLabel hatırlatması"
+        "ur" -> "$catLabel · ایک دن پہلے $slotLabel کی یاددہانی"
+        "fr" -> "$catLabel · Rappel $slotLabel la veille"
+        "ru" -> "$catLabel · Напоминание в $slotLabel накануне"
+        else -> "$catLabel · $slotLabel reminder before event"
+    }
+
+    fun formatQuranSub(pageNum: Int, juz: Int, ar: Boolean): String = when (if (ar) "ar" else activeLang) {
+        "ar" -> "ص $pageNum/604 · جزء $juz"
+        "id" -> "Hal. $pageNum/604 · Juz $juz"
+        "ms" -> "Hal. $pageNum/604 · Juzuk $juz"
+        "tr" -> "S. $pageNum/604 · Cüz $juz"
+        "ur" -> "صفحہ $pageNum/604 · پارہ $juz"
+        "fr" -> "Page $pageNum/604 · Juz $juz"
+        "ru" -> "Стр. $pageNum/604 · Джуз $juz"
+        else -> "p.$pageNum/604 · Juz $juz"
+    }
+
+    fun formatStopMarkSummary(page: Int, surah: Int, ayah: Int, ar: Boolean): String = when (if (ar) "ar" else activeLang) {
+        "ar" -> "صفحة $page · سورة $surah · آية $ayah"
+        "id" -> "Halaman $page · Surah $surah · Ayat $ayah"
+        "ms" -> "Halaman $page · Surah $surah · Ayah $ayah"
+        "tr" -> "Sayfa $page · Sure $surah · Ayet $ayah"
+        "ur" -> "صفحہ $page · سورہ $surah · آیت $ayah"
+        "fr" -> "Page $page · Sourate $surah · Verset $ayah"
+        "ru" -> "Стр. $page · Сура $surah · Аят $ayah"
+        else -> "Page $page · Surah $surah · Ayah $ayah"
+    }
+
+    fun trStopHere(ar: Boolean): String = when (if (ar) "ar" else activeLang) {
+        "ar" -> "توقف هنا"
+        "id" -> "Berhenti di sini"
+        "ms" -> "Berhenti di sini"
+        "tr" -> "Burada dur"
+        "ur" -> "یہاں رکیں"
+        "fr" -> "Arrêt ici"
+        "ru" -> "Остановка здесь"
+        else -> "Stop here"
+    }
+
+    fun formatPhoneDrift(fast: Boolean, mins: Int, secs: Int, ar: Boolean): String {
+        val lang = if (ar) "ar" else activeLang
+        return when (lang) {
+            "ar" -> {
+                val lbl = if (mins > 0) "${mins}د ${secs}ث" else "${secs}ث"
+                if (fast) "ساعة الهاتف متقدمة $lbl" else "ساعة الهاتف متأخرة $lbl"
+            }
+            "id" -> {
+                val lbl = if (mins > 0) "${mins}m ${secs}d" else "${secs}d"
+                if (fast) "Jam HP lebih cepat $lbl (diabaikan)" else "Jam HP lebih lambat $lbl (diabaikan)"
+            }
+            "ms" -> {
+                val lbl = if (mins > 0) "${mins}m ${secs}s" else "${secs}s"
+                if (fast) "Jam telefon cepat $lbl (diabaikan)" else "Jam telefon lambat $lbl (diabaikan)"
+            }
+            "tr" -> {
+                val lbl = if (mins > 0) "${mins}dk ${secs}sn" else "${secs}sn"
+                if (fast) "Telefon saati $lbl ileri (yok sayıldı)" else "Telefon saati $lbl geri (yok sayıldı)"
+            }
+            "ur" -> {
+                val lbl = if (mins > 0) "$mins منٹ $secs سیکنڈ" else "$secs سیکنڈ"
+                if (fast) "فون کی گھڑی $lbl آگے ہے" else "فون کی گھڑی $lbl پیچھے ہے"
+            }
+            "fr" -> {
+                val lbl = if (mins > 0) "${mins}m ${secs}s" else "${secs}s"
+                if (fast) "Téléphone en avance de $lbl (ignoré)" else "Téléphone en retard de $lbl (ignoré)"
+            }
+            "ru" -> {
+                val lbl = if (mins > 0) "$mins м $secs с" else "$secs с"
+                if (fast) "Часы телефона спешат на $lbl" else "Часы телефона отстают на $lbl"
+            }
+            else -> {
+                val lbl = if (mins > 0) "${mins}m ${secs}s" else "${secs}s"
+                if (fast) "Phone clock is $lbl fast (ignored)" else "Phone clock is $lbl slow (ignored)"
+            }
+        }
+    }
+
+    fun trPrayerName(pid: String, isFri: Boolean, ar: Boolean): String {
+        val lang = if (ar && activeLang == "en") "ar" else activeLang
+        return when (lang) {
+            "ar" -> when (pid) {
+                "Fajr" -> "الفجر"
+                "Sunrise" -> "الشروق"
+                "Dhuhr" -> if (isFri) "الجمعة" else "الظهر"
+                "Asr" -> "العصر"
+                "Maghrib" -> "المغرب"
+                "Isha" -> "العشاء"
+                else -> pid
+            }
+            "id" -> when (pid) {
+                "Fajr" -> "Subuh"
+                "Sunrise" -> "Syuruq"
+                "Dhuhr" -> if (isFri) "Jumat" else "Zuhur"
+                "Asr" -> "Asar"
+                "Maghrib" -> "Maghrib"
+                "Isha" -> "Isya"
+                else -> pid
+            }
+            "ms" -> when (pid) {
+                "Fajr" -> "Subuh"
+                "Sunrise" -> "Syuruk"
+                "Dhuhr" -> if (isFri) "Jumaat" else "Zuhur"
+                "Asr" -> "Asar"
+                "Maghrib" -> "Maghrib"
+                "Isha" -> "Isyak"
+                else -> pid
+            }
+            "tr" -> when (pid) {
+                "Fajr" -> "Sabah"
+                "Sunrise" -> "Güneş"
+                "Dhuhr" -> if (isFri) "Cuma" else "Öğle"
+                "Asr" -> "İkindi"
+                "Maghrib" -> "Akşam"
+                "Isha" -> "Yatsı"
+                else -> pid
+            }
+            "ur" -> when (pid) {
+                "Fajr" -> "فجر"
+                "Sunrise" -> "طلوعِ آفتاب"
+                "Dhuhr" -> if (isFri) "جمعہ" else "ظہر"
+                "Asr" -> "عصر"
+                "Maghrib" -> "مغرب"
+                "Isha" -> "عشاء"
+                else -> pid
+            }
+            "fr" -> when (pid) {
+                "Fajr" -> "Fajr"
+                "Sunrise" -> "Chourouq"
+                "Dhuhr" -> if (isFri) "Jumu'ah" else "Dhuhr"
+                "Asr" -> "Asr"
+                "Maghrib" -> "Maghrib"
+                "Isha" -> "Isha"
+                else -> pid
+            }
+            "ru" -> when (pid) {
+                "Fajr" -> "Фаджр"
+                "Sunrise" -> "Восход"
+                "Dhuhr" -> if (isFri) "Джума" else "Зухр"
+                "Asr" -> "Аср"
+                "Maghrib" -> "Магриб"
+                "Isha" -> "Иша"
+                else -> pid
+            }
+            else -> if (isFri && pid == "Dhuhr") "Al-Jumu'ah" else pid
+        }
+    }
+
+    fun trPrayerAlt(pid: String, isFri: Boolean, ar: Boolean): String {
+        val lang = if (ar && activeLang == "en") "ar" else activeLang
+        if (lang == "ar" || lang == "ur") {
+            return if (isFri && pid == "Dhuhr") "Al-Jumu'ah" else pid
+        }
+        return when (pid) {
+            "Fajr" -> "الفجر"
+            "Sunrise" -> "الشروق"
+            "Dhuhr" -> if (isFri) "الجمعة" else "الظهر"
+            "Asr" -> "العصر"
+            "Maghrib" -> "المغرب"
+            "Isha" -> "العشاء"
+            else -> ""
+        }
+    }
+
+    fun trMethodName(method: String, ar: Boolean): String {
+        val lang = if (ar && activeLang == "en") "ar" else activeLang
+        if (lang == "en") return method
+        val low = method.lowercase(Locale.US)
+        return when (lang) {
+            "ar" -> when {
+                low.contains("egypt") -> "الهيئة المصرية العامة للمساحة"
+                low.contains("muslim world") -> "رابطة العالم الإسلامي"
+                low.contains("umm al-qura") -> "جامعة أم القرى"
+                low.contains("north america") || low.contains("isna") -> "الجمعية الإسلامية بأمريكا الشمالية"
+                low.contains("karachi") -> "جامعة العلوم الإسلامية بكراتشي"
+                low.contains("diyanet") -> "رئاسة الشؤون الدينية التركية"
+                low.contains("islamic prayer authority") -> "هيئة المواقيت الإسلامية"
+                else -> method
+            }
+            "id" -> when {
+                low.contains("egypt") -> "Otoritas Survei Mesir"
+                low.contains("muslim world") -> "Liga Muslim Dunia"
+                low.contains("umm al-qura") -> "Umm al-Qura"
+                low.contains("north america") || low.contains("isna") -> "ISNA Amerika Utara"
+                low.contains("karachi") -> "Universitas Karachi"
+                low.contains("diyanet") -> "Diyanet Turki"
+                else -> "Otoritas Jadwal Sholat"
+            }
+            "ms" -> when {
+                low.contains("egypt") -> "Pihak Berkuasa Ukur Mesir"
+                low.contains("muslim world") -> "Liga Muslim Sedunia"
+                low.contains("umm al-qura") -> "Umm al-Qura"
+                low.contains("north america") || low.contains("isna") -> "ISNA Amerika Utara"
+                low.contains("karachi") -> "Universiti Karachi"
+                low.contains("diyanet") -> "Diyanet Turki"
+                else -> "Pihak Berkuasa Waktu Solat"
+            }
+            "tr" -> when {
+                low.contains("egypt") -> "Mısır Genel Kadastro Kurumu"
+                low.contains("muslim world") -> "İslam Dünyası Birliği (MWL)"
+                low.contains("umm al-qura") -> "Ümmü'l-Kura"
+                low.contains("north america") || low.contains("isna") -> "ISNA Kuzey Amerika"
+                low.contains("karachi") -> "Karaçi Üniversitesi"
+                low.contains("diyanet") -> "T.C. Diyanet İşleri Başkanlığı"
+                else -> "Namaz Vakitleri Kurumu"
+            }
+            "ur" -> when {
+                low.contains("egypt") -> "مصری جنرل اتھارٹی آف سروے"
+                low.contains("muslim world") -> "رابطہ عالمِ اسلامی"
+                low.contains("umm al-qura") -> "جامعہ ام القریٰ"
+                low.contains("north america") || low.contains("isna") -> "اسنا شمالی امریکہ"
+                low.contains("karachi") -> "جامعہ العلوم الاسلامیہ کراچی"
+                low.contains("diyanet") -> "ترک دیانت اتھارٹی"
+                else -> "اسلامی اوقاتِ نماز اتھارٹی"
+            }
+            "fr" -> when {
+                low.contains("egypt") -> "Autorité générale égyptienne"
+                low.contains("muslim world") -> "Ligue islamique mondiale"
+                low.contains("umm al-qura") -> "Umm al-Qura"
+                low.contains("north america") || low.contains("isna") -> "ISNA Amérique du Nord"
+                low.contains("karachi") -> "Université de Karachi"
+                low.contains("diyanet") -> "Diyanet (Turquie)"
+                else -> "Autorité des horaires de prière"
+            }
+            "ru" -> when {
+                low.contains("egypt") -> "Египетское управление"
+                low.contains("muslim world") -> "Всемирная исламская лига"
+                low.contains("umm al-qura") -> "Умм аль-Кура"
+                low.contains("north america") || low.contains("isna") -> "ISNA (Северная Америка)"
+                low.contains("karachi") -> "Университет Карачи"
+                low.contains("diyanet") -> "Управление по делам религии Турции"
+                else -> "Исламское управление расписания"
+            }
+            else -> method
+        }
+    }
+
+    fun trCityName(place: String, ar: Boolean): String {
+        val lang = if (ar && activeLang == "en") "ar" else activeLang
+        if (lang == "en") return place
+        val low = place.lowercase(Locale.US).trim()
+        if (lang == "ur") {
+            return when {
+                low.startsWith("alexandria") -> if (low.contains(",")) "اسکندریہ، مصر" else "اسکندریہ"
+                low.startsWith("cairo") -> if (low.contains(",")) "قاہرہ، مصر" else "قاہرہ"
+                low.startsWith("giza") -> "گیزہ، مصر"
+                low.startsWith("makkah") || low.startsWith("mecca") -> "مکہ مکرمہ، سعودی عرب"
+                low.startsWith("madinah") || low.startsWith("medina") -> "مدینہ منورہ، سعودی عرب"
+                low.startsWith("riyadh") -> "ریاض، سعودی عرب"
+                low.startsWith("jeddah") -> "جدہ، سعودی عرب"
+                low.startsWith("dubai") -> "دبئی، امارات"
+                low.startsWith("istanbul") -> "استنبول، ترکی"
+                low.startsWith("london") -> "لندن، برطانیہ"
+                else -> place
+            }
+        }
+        if (lang != "ar") return place
+        return when {
+            low.startsWith("alexandria") -> if (low.contains(",")) "الإسكندرية، مصر" else "الإسكندرية"
+            low.startsWith("cairo") -> if (low.contains(",")) "القاهرة، مصر" else "القاهرة"
+            low.startsWith("giza") -> if (low.contains(",")) "الجيزة، مصر" else "الجيزة"
+            low.startsWith("makkah") || low.startsWith("mecca") -> "مكة المكرمة، السعودية"
+            low.startsWith("madinah") || low.startsWith("medina") -> "المدينة المنورة، السعودية"
+            low.startsWith("riyadh") -> "الرياض، السعودية"
+            low.startsWith("jeddah") -> "جدة، السعودية"
+            low.startsWith("dubai") -> "دبي، الإمارات"
+            low.startsWith("abu dhabi") -> "أبوظبي، الإمارات"
+            low.startsWith("istanbul") -> "إسطنبول، تركيا"
+            low.startsWith("london") -> "لندن، المملكة المتحدة"
+            low.startsWith("new york") -> "نيويورك، الولايات المتحدة"
+            low.startsWith("paris") -> "باريس، فرنسا"
+            low.startsWith("tokyo") -> "طوكيو، اليابان"
+            else -> place
+        }
+    }
+
+    fun trCountryName(cc: String, enFallback: String, ar: Boolean): String {
+        val lang = if (ar && activeLang == "en") "ar" else activeLang
+        if (lang == "en") return enFallback
+        val up = cc.uppercase(Locale.US)
+        if (lang == "ar") {
+            return when (up) {
+                "EG" -> "مصر"; "SA" -> "السعودية"; "AE" -> "الإمارات"; "TR" -> "تركيا"
+                "GB" -> "المملكة المتحدة"; "US" -> "الولايات المتحدة"; "FR" -> "فرنسا"; "JP" -> "اليابان"
+                "KW" -> "الكويت"; "QA" -> "قطر"; "BH" -> "البحرين"; "OM" -> "عُمان"
+                "JO" -> "الأردن"; "MA" -> "المغرب"; "DZ" -> "الجزائر"; "TN" -> "تونس"
+                "PK" -> "باكستان"; "ID" -> "إندونيسيا"; "MY" -> "ماليزيا"
+                else -> enFallback
+            }
+        }
+        return when (lang) {
+            "id" -> when (up) {
+                "EG" -> "Mesir"; "SA" -> "Arab Saudi"; "AE" -> "UEA"; "TR" -> "Turki"; "GB" -> "Inggris"; "US" -> "AS"; "FR" -> "Prancis"; "JP" -> "Jepang"; else -> enFallback
+            }
+            "ms" -> when (up) {
+                "EG" -> "Mesir"; "SA" -> "Arab Saudi"; "AE" -> "UAE"; "TR" -> "Turki"; "GB" -> "UK"; "US" -> "AS"; "FR" -> "Perancis"; "JP" -> "Jepun"; else -> enFallback
+            }
+            "tr" -> when (up) {
+                "EG" -> "Mısır"; "SA" -> "Suudi Arabistan"; "AE" -> "BAE"; "TR" -> "Türkiye"; "GB" -> "Birleşik Krallık"; "US" -> "ABD"; "FR" -> "Fransa"; "JP" -> "Japonya"; else -> enFallback
+            }
+            "ur" -> when (up) {
+                "EG" -> "مصر"; "SA" -> "سعودی عرب"; "AE" -> "متحدہ عرب امارات"; "TR" -> "ترکی"; "GB" -> "برطانیہ"; "US" -> "امریکہ"; "FR" -> "فرانس"; "JP" -> "جاپان"; else -> enFallback
+            }
+            "fr" -> when (up) {
+                "EG" -> "Égypte"; "SA" -> "Arabie saoudite"; "AE" -> "Émirats arabes unis"; "TR" -> "Turquie"; "GB" -> "Royaume-Uni"; "US" -> "États-Unis"; "FR" -> "France"; "JP" -> "Japon"; else -> enFallback
+            }
+            "ru" -> when (up) {
+                "EG" -> "Египет"; "SA" -> "Саудовская Аравия"; "AE" -> "ОАЭ"; "TR" -> "Турция"; "GB" -> "Великобритания"; "US" -> "США"; "FR" -> "Франция"; "JP" -> "Япония"; else -> enFallback
+            }
+            else -> enFallback
+        }
+    }
+
+    fun trCardinal(dir: String, ar: Boolean): String {
+        val lang = if (ar && activeLang == "en") "ar" else activeLang
+        if (lang == "ar") {
+            return when (dir) {
+                "N" -> "ش"; "NE" -> "ش.ق"; "E" -> "ق"; "SE" -> "ج.ق"
+                "S" -> "ج"; "SW" -> "ج.غ"; "W" -> "غ"; "NW" -> "ش.غ"
+                else -> dir
+            }
+        }
+        return when (lang) {
+            "id" -> when (dir) { "N" -> "U"; "NE" -> "TL"; "E" -> "T"; "SE" -> "TG"; "S" -> "S"; "SW" -> "BD"; "W" -> "B"; "NW" -> "BL"; else -> dir }
+            "ms" -> when (dir) { "N" -> "U"; "NE" -> "TL"; "E" -> "T"; "SE" -> "TG"; "S" -> "S"; "SW" -> "BD"; "W" -> "B"; "NW" -> "BL"; else -> dir }
+            "tr" -> when (dir) { "N" -> "K"; "NE" -> "KD"; "E" -> "D"; "SE" -> "GD"; "S" -> "G"; "SW" -> "GB"; "W" -> "B"; "NW" -> "KB"; else -> dir }
+            "ur" -> when (dir) { "N" -> "ش"; "NE" -> "ش.م"; "E" -> "م"; "SE" -> "ج.م"; "S" -> "ج"; "SW" -> "ج.غ"; "W" -> "غ"; "NW" -> "ش.غ"; else -> dir }
+            "fr" -> when (dir) { "N" -> "N"; "NE" -> "NE"; "E" -> "E"; "SE" -> "SE"; "S" -> "S"; "SW" -> "SO"; "W" -> "O"; "NW" -> "NO"; else -> dir }
+            "ru" -> when (dir) { "N" -> "С"; "NE" -> "СВ"; "E" -> "В"; "SE" -> "ЮВ"; "S" -> "Ю"; "SW" -> "ЮЗ"; "W" -> "З"; "NW" -> "СЗ"; else -> dir }
+            else -> dir
+        }
+    }
+
+    fun trToneName(key: String, ar: Boolean): String {
+        val lang = if (ar && activeLang == "en") "ar" else activeLang
+        return when (lang) {
+            "ar" -> when (key) { "bell" -> "جرس الصباح"; "ascending" -> "نداء متصاعد"; else -> "نغمة المدينة الهادئة" }
+            "id" -> when (key) { "bell" -> "Lonceng Pagi"; "ascending" -> "Nada Bertingkat"; else -> "Madinah Lembut" }
+            "ms" -> when (key) { "bell" -> "Loceng Pagi"; "ascending" -> "Panggilan Menaik"; else -> "Madinah Lembut" }
+            "tr" -> when (key) { "bell" -> "Sabah Zili"; "ascending" -> "Yükselen Çağrı"; else -> "Yumuşak Medine" }
+            "ur" -> when (key) { "bell" -> "صبح کی گھنٹی"; "ascending" -> "ابھرتی صدا"; else -> "نرم مدینہ" }
+            "fr" -> when (key) { "bell" -> "Cloche du matin"; "ascending" -> "Appel ascendant"; else -> "Douce Médine" }
+            "ru" -> when (key) { "bell" -> "Утренний звон"; "ascending" -> "Восходящий сигнал"; else -> "Мягкая Медина" }
+            else -> when (key) { "bell" -> "Morning Bell"; "ascending" -> "Ascending Call"; else -> "Soft Medina" }
+        }
+    }
+
+    fun trToneDesc(key: String, ar: Boolean): String {
+        val lang = if (ar && activeLang == "en") "ar" else activeLang
+        return when (lang) {
+            "ar" -> when (key) { "bell" -> "رنين ثلاثي واضح للاستيقاظ"; "ascending" -> "نغمة ثلاثية متدرجة"; else -> "تنبيه فجر لطيف وهادئ" }
+            "id" -> when (key) { "bell" -> "Bel tiga kali untuk bangun"; "ascending" -> "3 nada naik bertahap"; else -> "Nada lembut sebelum subuh" }
+            "ms" -> when (key) { "bell" -> "Loceng tiga kali"; "ascending" -> "3 nada menaik"; else -> "Nada lembut sebelum subuh" }
+            "tr" -> when (key) { "bell" -> "Üçlü uyanma zili"; "ascending" -> "Yükselen 3 notalı ses"; else -> "Nazik imsak öncesi zil" }
+            "ur" -> when (key) { "bell" -> "تین بار بجنے والی گھنٹی"; "ascending" -> "بتدرج ابھرتا تین سُروں کا نغمہ"; else -> "فجر سے قبل پرسکون گھنٹی" }
+            "fr" -> when (key) { "bell" -> "Triple sonnerie réveil"; "ascending" -> "Carillon 3 notes"; else -> "Douce sonnerie pré-aube" }
+            "ru" -> when (key) { "bell" -> "Тройной сигнал пробуждения"; "ascending" -> "Восходящий 3-нотный звон"; else -> "Мягкий сигнал перед Фаджром" }
+            else -> when (key) { "bell" -> "Triple wake-up bell"; "ascending" -> "Rising 3-note chime"; else -> "Gentle pre-dawn chime" }
+        }
+    }
+
+    fun trReminderCategory(cat: String, ar: Boolean): String {
+        val lang = if (ar && activeLang == "en") "ar" else activeLang
+        return when (lang) {
+            "ar" -> when (cat) { "vacation" -> "إجازة"; "festival" -> "عيد"; else -> "تذكير" }
+            "id" -> when (cat) { "vacation" -> "Libur"; "festival" -> "Hari Raya"; else -> "Pengingat" }
+            "ms" -> when (cat) { "vacation" -> "Cuti"; "festival" -> "Perayaan"; else -> "Peringatan" }
+            "tr" -> when (cat) { "vacation" -> "Tatil"; "festival" -> "Bayram"; else -> "Hatırlatma" }
+            "ur" -> when (cat) { "vacation" -> "تعطیل"; "festival" -> "تہوار"; else -> "یاددہانی" }
+            "fr" -> when (cat) { "vacation" -> "Congé"; "festival" -> "Fête"; else -> "Rappel" }
+            "ru" -> when (cat) { "vacation" -> "Отпуск"; "festival" -> "Праздник"; else -> "Напоминание" }
+            else -> when (cat) { "vacation" -> "Vacation"; "festival" -> "Festival"; else -> "Reminder" }
+        }
+    }
+
+    fun trHolidayTitle(name: String, ar: Boolean): String {
+        val lang = if (ar && activeLang == "en") "ar" else activeLang
+        if (lang == "en") return name
+        if (name.startsWith("Eid Al-Fitr (Day ")) {
+            val d = name.removePrefix("Eid Al-Fitr (Day ").removeSuffix(")")
+            return when (lang) {
+                "ar" -> "عيد الفطر المبارك (اليوم $d)"
+                "id" -> "Idulfitri (Hari $d)"
+                "ms" -> "Hari Raya Aidilfitri (Hari $d)"
+                "tr" -> "Ramazan Bayramı ($d. Gün)"
+                "ur" -> "عید الفطر (دن $d)"
+                "fr" -> "Aïd el-Fitr (Jour $d)"
+                "ru" -> "Ид аль-Фитр (День $d)"
+                else -> name
+            }
+        }
+        if (name.startsWith("Eid Al-Adha (Day ")) {
+            val d = name.removePrefix("Eid Al-Adha (Day ").removeSuffix(")")
+            return when (lang) {
+                "ar" -> "عيد الأضحى المبارك (اليوم $d)"
+                "id" -> "Iduladha (Hari $d)"
+                "ms" -> "Hari Raya Aidiladha (Hari $d)"
+                "tr" -> "Kurban Bayramı ($d. Gün)"
+                "ur" -> "عید الاضحیٰ (دن $d)"
+                "fr" -> "Aïd el-Adha (Jour $d)"
+                "ru" -> "Ид аль-Адха (День $d)"
+                else -> name
+            }
+        }
+        if (lang == "ar") {
+            return when (name) {
+                "Coptic Christmas Day" -> "عيد الميلاد المجيد"
+                "January 25 Revolution & Police Day" -> "ثورة ٢٥ يناير وعيد الشرطة"
+                "Coptic Easter Sunday" -> "أحد القيامة المجيد"
+                "Sham El-Nessim (Spring Festival)" -> "شم النسيم"
+                "Sinai Liberation Day" -> "عيد تحرير سيناء"
+                "Labour Day" -> "عيد العمال"
+                "June 30 Revolution Day" -> "ثورة ٣٠ يونيو"
+                "July 23 Revolution Day" -> "ثورة ٢٣ يوليو"
+                "Armed Forces Day" -> "عيد القوات المسلحة (٦ أكتوبر)"
+                "Saudi Founding Day" -> "يوم التأسيس السعودي"
+                "Saudi Flag Day" -> "يوم العلم السعودي"
+                "Saudi National Day" -> "اليوم الوطني السعودي"
+                "New Year's Day" -> "رأس السنة الميلادية"
+                "Commemoration Day" -> "يوم الشهيد الإماراتي"
+                "UAE National Day" -> "اليوم الوطني الإماراتي"
+                "UAE National Day Holiday" -> "عطلة اليوم الوطني الإماراتي"
+                "Christmas Day" -> "عيد الميلاد"
+                "Boxing Day" -> "يوم الصناديق"
+                "Independence Day" -> "عيد الاستقلال"
+                "Veterans Day" -> "يوم المحاربين القدامى"
+                "International Workers' Day" -> "عيد العمال العالمي"
+                "Islamic New Year (1 Muharram)" -> "رأس السنة الهجرية (١ محرم)"
+                "Day of Ashura (10 Muharram)" -> "يوم عاشوراء (١٠ محرم)"
+                "Mawlid al-Nabi" -> "المولد النبوي الشريف"
+                "Al-Isra' wal-Mi'raj" -> "الإسراء والمعراج"
+                "Start of Ramadan" -> "بداية شهر رمضان"
+                "Laylat al-Qadr (27 Ramadan)" -> "ليلة القدر (٢٧ رمضان)"
+                "Day of Arafah (9 Dhu al-Hijjah)" -> "وقفة عرفات (٩ ذو الحجة)"
+                else -> name
+            }
+        }
+        return when (lang) {
+            "id" -> when (name) {
+                "New Year's Day" -> "Tahun Baru Masehi"
+                "Islamic New Year (1 Muharram)" -> "Tahun Baru Islam (1 Muharram)"
+                "Day of Ashura (10 Muharram)" -> "Hari Asyura (10 Muharram)"
+                "Mawlid al-Nabi" -> "Maulid Nabi Muhammad"
+                "Al-Isra' wal-Mi'raj" -> "Isra Mikraj"
+                "Start of Ramadan" -> "Awal Ramadan"
+                "Laylat al-Qadr (27 Ramadan)" -> "Lailatul Qadar (27 Ramadan)"
+                "Day of Arafah (9 Dhu al-Hijjah)" -> "Hari Arafah (9 Zulhijah)"
+                else -> name
+            }
+            "ms" -> when (name) {
+                "New Year's Day" -> "Hari Tahun Baru"
+                "Islamic New Year (1 Muharram)" -> "Awal Muharam (1 Muharam)"
+                "Day of Ashura (10 Muharram)" -> "Hari Asyura (10 Muharam)"
+                "Mawlid al-Nabi" -> "Maulidur Rasul"
+                "Al-Isra' wal-Mi'raj" -> "Israk dan Mikraj"
+                "Start of Ramadan" -> "Awal Ramadan"
+                "Laylat al-Qadr (27 Ramadan)" -> "Lailatulqadar (27 Ramadan)"
+                "Day of Arafah (9 Dhu al-Hijjah)" -> "Hari Arafah (9 Zulhijah)"
+                else -> name
+            }
+            "tr" -> when (name) {
+                "New Year's Day" -> "Yılbaşı"
+                "Islamic New Year (1 Muharram)" -> "Hicri Yılbaşı (1 Muharrem)"
+                "Day of Ashura (10 Muharram)" -> "Aşure Günü (10 Muharrem)"
+                "Mawlid al-Nabi" -> "Mevlid Kandili"
+                "Al-Isra' wal-Mi'raj" -> "Miraç Kandili"
+                "Start of Ramadan" -> "Ramazan Başlangıcı"
+                "Laylat al-Qadr (27 Ramadan)" -> "Kadir Gecesi (27 Ramazan)"
+                "Day of Arafah (9 Dhu al-Hijjah)" -> "Arefe Günü (9 Zilhicce)"
+                else -> name
+            }
+            "ur" -> when (name) {
+                "New Year's Day" -> "نئے سال کا دن"
+                "Islamic New Year (1 Muharram)" -> "نیا اسلامی سال (١ محرم)"
+                "Day of Ashura (10 Muharram)" -> "یومِ عاشورہ (١٠ محرم)"
+                "Mawlid al-Nabi" -> "عید میلاد النبی ﷺ"
+                "Al-Isra' wal-Mi'raj" -> "شبِ معراج"
+                "Start of Ramadan" -> "آغازِ رمضان"
+                "Laylat al-Qadr (27 Ramadan)" -> "شبِ قدر (٢٧ رمضان)"
+                "Day of Arafah (9 Dhu al-Hijjah)" -> "یومِ عرفہ (٩ ذوالحجہ)"
+                else -> name
+            }
+            "fr" -> when (name) {
+                "New Year's Day" -> "Jour de l'An"
+                "Islamic New Year (1 Muharram)" -> "Nouvel An hégirien (1 Muharram)"
+                "Day of Ashura (10 Muharram)" -> "Achoura (10 Muharram)"
+                "Mawlid al-Nabi" -> "Mawlid al-Nabi"
+                "Al-Isra' wal-Mi'raj" -> "Al-Isra wal-Mi'raj"
+                "Start of Ramadan" -> "Début du Ramadan"
+                "Laylat al-Qadr (27 Ramadan)" -> "Laylat al-Qadr (27 Ramadan)"
+                "Day of Arafah (9 Dhu al-Hijjah)" -> "Jour d'Arafah (9 Dhu al-Hijjah)"
+                else -> name
+            }
+            "ru" -> when (name) {
+                "New Year's Day" -> "Новый год"
+                "Islamic New Year (1 Muharram)" -> "Исламский Новый год (1 Мухаррам)"
+                "Day of Ashura (10 Muharram)" -> "День Ашура (10 Мухаррам)"
+                "Mawlid al-Nabi" -> "Мавлид ан-Наби"
+                "Al-Isra' wal-Mi'raj" -> "Ночь Исра и Мирадж"
+                "Start of Ramadan" -> "Начало Рамадана"
+                "Laylat al-Qadr (27 Ramadan)" -> "Ночь аль-Кадр (27 Рамадан)"
+                "Day of Arafah (9 Dhu al-Hijjah)" -> "День Арафа (9 Зуль-хиджа)"
+                else -> name
+            }
+            else -> name
+        }
+    }
+
+    fun compactAmPm(isPm: Boolean, ar: Boolean): String = when (if (ar) "ar" else activeLang) {
+        "ar" -> if (isPm) "م" else "ص"
+        "ur" -> if (isPm) "ش" else "ص"
+        "id" -> if (isPm) "PM" else "AM"
+        "ms" -> if (isPm) "PTG" else "PG"
+        "tr" -> if (isPm) "ÖS" else "ÖÖ"
+        "fr" -> if (isPm) "PM" else "AM"
+        "ru" -> if (isPm) "пп" else "дп"
+        else -> if (isPm) "PM" else "AM"
+    }
+
+    fun format24To12(t24: String, ar: Boolean): String {
+        val p = t24.split(":")
+        val h = p.getOrNull(0)?.toIntOrNull() ?: return t24
+        val m = p.getOrNull(1)?.toIntOrNull() ?: return t24
+        val period = compactAmPm(h >= 12, ar)
+        val h12 = if (h % 12 == 0) 12 else h % 12
+        return String.format(Locale.US, "%d:%02d %s", h12, m, period)
+    }
+
+    private val LANG_MAP: Map<String, Map<String, String>> = mapOf(
+        "id" to mapOf(
+            "Prayer Times" to "Waktu Sholat",
+            "Get ready to pray" to "Bersiap untuk sholat",
+            "Schedule" to "Jadwal",
+            "Quran" to "Al-Qur'an",
+            "Qibla" to "Kiblat",
+            "Noble Quran" to "Al-Qur'an Mulia",
+            "Options" to "Opsi",
+            "Language" to "Bahasa",
+            "Switch between 8 app languages" to "Ganti di antara 8 bahasa",
+            "Got it" to "Mengerti",
+            "Alarm & Tone" to "Alarm & Nada",
+            "Timing, stop code, chimes" to "Waktu, kode henti, nada",
+            "Holidays" to "Hari Libur",
+            "Public dates & Hijri calendar" to "Tanggal resmi & kalender Hijriah",
+            "Sync Clock" to "Sinkron Jam",
+            "Update exact internet time" to "Perbarui waktu akurat internet",
+            "City or place" to "Kota atau tempat",
+            "Get Times" to "Ambil Jadwal",
+            "Loading..." to "Memuat...",
+            "Internet Clock" to "Jam Internet",
+            "Next alarm" to "Alarm berikutnya",
+            "Today" to "Hari Ini",
+            "7-Day" to "7 Hari",
+            "7-Day Cache" to "Cache 7 Hari",
+            "Offline schedule synced on Wi-Fi." to "Jadwal offline disinkronkan lewat Wi-Fi.",
+            "Refresh Cache" to "Perbarui Cache",
+            "Date" to "Tanggal",
+            "Armed" to "Aktif",
+            "Sunrise Backup" to "Cadangan Syuruq",
+            "Arms automatically if you miss stopping the Fajr alarm." to "Aktif otomatis jika Anda terlewat menghentikan alarm Subuh.",
+            "Next" to "Berikutnya",
+            "Alarm " to "Alarm ",
+            "Auto if Fajr missed" to "Otomatis jika Subuh terlewat",
+            "Alarm off" to "Alarm mati",
+            "All alarms off" to "Semua alarm mati",
+            "Enable prayer below ↓" to "Aktifkan sholat di bawah ↓",
+            "Backup Sunrise" to "Cadangan Syuruq",
+            "Adhan" to "Azan",
+            "Adhan " to "Azan ",
+            "Sunrise " to "Syuruq ",
+            "Offline local clock" to "Jam lokal offline",
+            "Local offline clock (weekly sync) · Device clock" to "Jam lokal offline (sinkron mingguan)",
+            "Device clock matches internet" to "Jam perangkat sesuai internet",
+            "Clock Synced ✓" to "Jam Tersinkron ✓",
+            "City Not Found" to "Kota Tidak Ditemukan",
+            "Could not find " to "Tidak ditemukan ",
+            "Back" to "Kembali",
+            "Alarm Rules" to "Aturan Alarm",
+            "Pre-Prayer Lead" to "Peringatan Sebelum",
+            "15 min before prayer default" to "Default 15 mnt sebelum sholat",
+            "min" to "mnt",
+            "Ring Limit" to "Durasi Dering",
+            "Auto-stop duration" to "Berhenti otomatis setelah",
+            "Test Alarm" to "Uji Alarm",
+            "Stop Code" to "Kode Henti",
+            "Digits show a one-hand keypad to silence the alarm early." to "Angka menampilkan keypad satu tangan untuk menghentikan alarm.",
+            "Save Code" to "Simpan Kode",
+            "Keypad unlock" to "Buka kunci keypad",
+            "Keyboard unlock" to "Buka kunci keyboard",
+            "Unsaved" to "Belum disimpan",
+            "Stop code saved: " to "Kode henti tersimpan: ",
+            "Choose File" to "Pilih File",
+            "Pre-Prayer Tone" to "Nada Sebelum Sholat",
+            "Alert chime or audio" to "Nada peringatan atau file audio",
+            "Saved offline" to "Tersimpan offline",
+            "12s fade-in" to "Meningkat halus 12d",
+            "Volume" to "Volume",
+            "Wi-Fi sync only" to "Sinkron Wi-Fi saja",
+            "Wi-Fi Policy" to "Kebijakan Wi-Fi",
+            "Background clock and 7-day sync wait for Wi-Fi to save cellular data." to "Sinkron menunggu Wi-Fi untuk menghemat kuota.",
+            "Default Adhan" to "Azan Bawaan",
+            "Plays at prayer time" to "Diputar saat waktu sholat",
+            "Plays in full" to "Diputar penuh",
+            "Per-Prayer Tone" to "Nada Per Sholat",
+            "Per-Prayer Adhan" to "Azan Per Sholat",
+            "Set a custom Adhan or chime for each daily prayer." to "Atur Azan khusus untuk setiap sholat harian.",
+            "Override per prayer" to "Atur khusus per sholat",
+            "Default" to "Bawaan",
+            "File: " to "File: ",
+            "Stop Adhan" to "Hentikan Azan",
+            "Wake up before sunrise" to "Bangun sebelum terbit matahari",
+            "AUTO-STOPS IN" to "BERHENTI OTOMATIS DALAM",
+            "Enter stop code" to "Masukkan kode henti",
+            "Incorrect code — try again" to "Kode salah — coba lagi",
+            "Clear" to "Hapus",
+            "Stop Alarm" to "Hentikan Alarm",
+            "Test" to "Uji",
+            "Test Alarm" to "Alarm Uji",
+            "Qibla Compass" to "Kompas Kiblat",
+            "Offline Qibla GPS" to "GPS Kiblat Offline",
+            "GPS locks your Qibla angle once and turns off immediately with zero mobile data." to "GPS mengunci arah Kiblat sekali lalu mati tanpa kuota data.",
+            "Locating..." to "Mencari lokasi...",
+            "Update GPS" to "Perbarui GPS",
+            "City changed" to "Kota berubah",
+            "GPS lock needed" to "Perlu kunci GPS",
+            "Tap once for offline Qibla" to "Ketuk sekali untuk Kiblat offline",
+            "Use GPS" to "Gunakan GPS",
+            "Lock GPS first" to "Kunci GPS dulu",
+            "Facing Qibla" to "Menghadap Kiblat",
+            "Qibla Angle" to "Sudut Kiblat",
+            "Facing" to "Arah Anda",
+            "Distance" to "Jarak",
+            "km" to "km",
+            "No compass sensor" to "Tidak ada sensor kompas",
+            "Move phone in figure-8" to "Gerakkan HP pola angka 8",
+            "Turn On GPS" to "Aktifkan GPS",
+            "Open GPS" to "Buka GPS",
+            "Cancel" to "Batal",
+            "GPS off. Turn GPS on to set Qibla." to "GPS mati. Nyalakan GPS untuk Kiblat.",
+            "Location unavailable" to "Lokasi tidak tersedia",
+            "GPS unavailable" to "GPS tidak tersedia",
+            "GPS timeout. Try outdoors." to "Waktu GPS habis. Coba di luar ruangan.",
+            "Allow location to lock Qibla" to "Izinkan lokasi untuk Kiblat",
+            "City Changed" to "Kota Berubah",
+            "Later" to "Nanti",
+            "Audio File" to "File Audio",
+            "System Alarm" to "Nada Sistem",
+            "Select Audio" to "Pilih Audio",
+            "Saved offline ✓ · " to "Tersimpan offline ✓ · ",
+            "Custom Ringtone" to "Nada Khusus",
+            "Wi-Fi Off" to "Wi-Fi Mati",
+            "Use mobile data for one sync?" to "Gunakan data seluler untuk sekali sinkron?",
+            "Use Data" to "Gunakan Data",
+            "All" to "Semua",
+            "Vacations" to "Libur",
+            "Festivals" to "Hari Raya",
+            "Vacation" to "Libur",
+            "Festival" to "Hari Raya",
+            "Note" to "Catatan",
+            "Pinned" to "Disematkan",
+            "Pin" to "Sematkan",
+            "Remove" to "Hapus",
+            "Month" to "Bulan",
+            "Year" to "Tahun",
+            "% Reset" to "% Reset",
+            "Pinch to zoom" to "Cubit untuk zoom",
+            "+ Reminder" to "+ Pengingat",
+            "Day-before Fajr & Maghrib" to "Sehari sebelumnya saat Subuh & Maghrib",
+            "No holidays · Tap + Reminder to pin" to "Tidak ada hari libur · Ketuk + Pengingat",
+            "Public dates & Hijri days" to "Tanggal resmi & hari Hijriah",
+            "No holidays this month" to "Tidak ada hari libur bulan ini",
+            "Show All" to "Tampilkan Semua",
+            "Written reminder..." to "Tulis pengingat...",
+            "Sends notification day before at Fajr & Maghrib" to "Mengirim notifikasi sehari sebelumnya saat Subuh & Maghrib",
+            "Pin Reminder · " to "Sematkan Pengingat · ",
+            "Tap page for controls · Swipe to turn" to "Ketuk halaman untuk kontrol · Geser untuk membalik",
+            "Close" to "Tutup",
+            "Index" to "Indeks",
+            "Stop Sign" to "Tanda Henti",
+            "Stop Sign Set" to "Tanda Disimpan",
+            "Cream" to "Krem",
+            "Sepia" to "Sepia",
+            "Night" to "Malam",
+            "Portrait" to "Potret",
+            "Rotate" to "Putar",
+            "Prev" to "Sblm",
+            "Enter page (1 - 604)" to "Masukkan halaman (1 - 604)",
+            "Jump to Mushaf Page" to "Lompat ke Halaman Mushaf",
+            "Go" to "Buka",
+            "Quran Index · فهرس القرآن الكريم" to "Indeks Al-Qur'an",
+            "114 Surahs · 30 Juz · Stop Reading Sign" to "114 Surah · 30 Juz · Tanda Henti",
+            "Surahs (114)" to "Surah (114)",
+            "Juz (30)" to "Juz (30)",
+            "Stop & Marks" to "Penanda",
+            "Search Surah name or #" to "Cari nama Surah atau #",
+            " Ayahs · Page " to " Ayat · Hal. ",
+            "No matching Surah found" to "Surah tidak ditemukan",
+            "Clear search" to "Hapus pencarian",
+            "STOP READING SIGN · علامة التوقف" to "TANDA HENTI BACAAN",
+            "No Stop Sign saved yet (tap any verse on a page)." to "Belum ada Tanda Henti (ketuk ayat di halaman).",
+            "Resume Reading" to "Lanjutkan Membaca",
+            "Prayer Alarm (High Priority)" to "Alarm Sholat (Prioritas Tinggi)",
+            "Wake Up Before Sunrise" to "Bangun Sebelum Syuruq",
+            "Fajr pre-alarm was missed · Enter stop code before sunrise" to "Alarm Subuh terlewat · Masukkan kode sebelum Syuruq",
+            "Adhan is playing" to "Azan sedang berkumandang",
+            "Get ready to pray · Enter stop code to dismiss" to "Bersiap sholat · Masukkan kode untuk menghentikan",
+            "Holiday & Event Reminders" to "Pengingat Hari Libur & Acara",
+            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "Notifikasi Subuh & Maghrib sehari sebelum acara"
+        ),
+        "ms" to mapOf(
+            "Prayer Times" to "Waktu Solat",
+            "Get ready to pray" to "Bersedia untuk solat",
+            "Schedule" to "Jadual",
+            "Quran" to "Al-Quran",
+            "Qibla" to "Kiblat",
+            "Noble Quran" to "Al-Quran Al-Karim",
+            "Options" to "Pilihan",
+            "Language" to "Bahasa",
+            "Switch between 8 app languages" to "Tukar antara 8 bahasa aplikasi",
+            "Got it" to "Faham",
+            "Alarm & Tone" to "Penggera & Nada",
+            "Timing, stop code, chimes" to "Masa, kod henti, nada",
+            "Holidays" to "Cuti Umum",
+            "Public dates & Hijri calendar" to "Tarikh rasmi & kalendar Hijrah",
+            "Sync Clock" to "Selaras Jam",
+            "Update exact internet time" to "Kemas kini masa internet tepat",
+            "City or place" to "Bandar atau tempat",
+            "Get Times" to "Dapatkan Waktu",
+            "Loading..." to "Memuatkan...",
+            "Internet Clock" to "Jam Internet",
+            "Next alarm" to "Penggera seterusnya",
+            "Today" to "Hari Ini",
+            "7-Day" to "7 Hari",
+            "7-Day Cache" to "Cache 7 Hari",
+            "Offline schedule synced on Wi-Fi." to "Jadual luar talian disegerakkan melalui Wi-Fi.",
+            "Refresh Cache" to "Segar Cache",
+            "Date" to "Tarikh",
+            "Armed" to "Aktif",
+            "Sunrise Backup" to "Sandaran Syuruk",
+            "Arms automatically if you miss stopping the Fajr alarm." to "Aktif automatik jika terlepas penggera Subuh.",
+            "Next" to "Seterusnya",
+            "Alarm " to "Penggera ",
+            "Auto if Fajr missed" to "Auto jika Subuh terlepas",
+            "Alarm off" to "Penggera dimatikan",
+            "All alarms off" to "Semua penggera dimatikan",
+            "Enable prayer below ↓" to "Aktifkan solat di bawah ↓",
+            "Backup Sunrise" to "Sandaran Syuruk",
+            "Adhan" to "Azan",
+            "Adhan " to "Azan ",
+            "Sunrise " to "Syuruk ",
+            "Offline local clock" to "Jam tempatan luar talian",
+            "Local offline clock (weekly sync) · Device clock" to "Jam luar talian (mingguan)",
+            "Device clock matches internet" to "Jam peranti sepadan internet",
+            "Clock Synced ✓" to "Jam Diselaras ✓",
+            "City Not Found" to "Bandar Tidak Ditemui",
+            "Could not find " to "Tidak ditemui ",
+            "Back" to "Kembali",
+            "Alarm Rules" to "Peraturan Penggera",
+            "Pre-Prayer Lead" to "Peringatan Awal",
+            "15 min before prayer default" to "Lalai 15 min sebelum solat",
+            "min" to "min",
+            "Ring Limit" to "Had Deringan",
+            "Auto-stop duration" to "Berhenti automatik selepas",
+            "Test Alarm" to "Uji Penggera",
+            "Stop Code" to "Kod Henti",
+            "Digits show a one-hand keypad to silence the alarm early." to "Digit memaparkan pad kekunci untuk henti awal.",
+            "Save Code" to "Simpan Kod",
+            "Keypad unlock" to "Buka kunci pad kekunci",
+            "Keyboard unlock" to "Buka kunci papan kekunci",
+            "Unsaved" to "Belum disimpan",
+            "Stop code saved: " to "Kod henti disimpan: ",
+            "Choose File" to "Pilih Fail",
+            "Pre-Prayer Tone" to "Nada Sebelum Solat",
+            "Alert chime or audio" to "Nada amaran atau audio",
+            "Saved offline" to "Disimpan luar talian",
+            "12s fade-in" to "Meningkat perlahan 12s",
+            "Volume" to "Kelantangan",
+            "Wi-Fi sync only" to "Segerak Wi-Fi sahaja",
+            "Wi-Fi Policy" to "Dasar Wi-Fi",
+            "Background clock and 7-day sync wait for Wi-Fi to save cellular data." to "Segerak menunggu Wi-Fi untuk jimat data.",
+            "Default Adhan" to "Azan Lalai",
+            "Plays at prayer time" to "Dimainkan pada waktu solat",
+            "Plays in full" to "Dimainkan penuh",
+            "Per-Prayer Tone" to "Nada Setiap Solat",
+            "Per-Prayer Adhan" to "Azan Setiap Solat",
+            "Set a custom Adhan or chime for each daily prayer." to "Tetapkan Azan khas untuk setiap solat.",
+            "Override per prayer" to "Tetapkan ikut solat",
+            "Default" to "Lalai",
+            "File: " to "Fail: ",
+            "Stop Adhan" to "Hentikan Azan",
+            "Wake up before sunrise" to "Bangun sebelum matahari terbit",
+            "AUTO-STOPS IN" to "BERHENTI AUTOMATIK DALAM",
+            "Enter stop code" to "Masukkan kod henti",
+            "Incorrect code — try again" to "Kod salah — cuba lagi",
+            "Clear" to "Padam",
+            "Stop Alarm" to "Hentikan Penggera",
+            "Test" to "Uji",
+            "Qibla Compass" to "Kompas Kiblat",
+            "Offline Qibla GPS" to "GPS Kiblat Luar Talian",
+            "GPS locks your Qibla angle once and turns off immediately with zero mobile data." to "GPS mengunci sudut Kiblat sekali tanpa data mudah alih.",
+            "Locating..." to "Mengesan...",
+            "Update GPS" to "Kemas kini GPS",
+            "City changed" to "Bandar bertukar",
+            "GPS lock needed" to "Kunci GPS diperlukan",
+            "Tap once for offline Qibla" to "Ketik sekali untuk Kiblat luar talian",
+            "Use GPS" to "Guna GPS",
+            "Lock GPS first" to "Kunci GPS dahulu",
+            "Facing Qibla" to "Menghadap Kiblat",
+            "Qibla Angle" to "Sudut Kiblat",
+            "Facing" to "Arah Anda",
+            "Distance" to "Jarak",
+            "km" to "km",
+            "No compass sensor" to "Tiada pengesan kompas",
+            "Move phone in figure-8" to "Gerakkan telefon angka 8",
+            "Turn On GPS" to "Hidupkan GPS",
+            "Open GPS" to "Buka GPS",
+            "Cancel" to "Batal",
+            "GPS off. Turn GPS on to set Qibla." to "GPS mati. Hidupkan GPS untuk Kiblat.",
+            "Location unavailable" to "Lokasi tidak tersedia",
+            "GPS unavailable" to "GPS tidak tersedia",
+            "GPS timeout. Try outdoors." to "Masa GPS tamat. Cuba di luar.",
+            "Allow location to lock Qibla" to "Benarkan lokasi untuk Kiblat",
+            "City Changed" to "Bandar Bertukar",
+            "Later" to "Kemudian",
+            "Audio File" to "Fail Audio",
+            "System Alarm" to "Penggera Sistem",
+            "Select Audio" to "Pilih Audio",
+            "Saved offline ✓ · " to "Disimpan luar talian ✓ · ",
+            "Custom Ringtone" to "Nada Dering Khas",
+            "Wi-Fi Off" to "Wi-Fi Mati",
+            "Use mobile data for one sync?" to "Guna data mudah alih untuk satu segerak?",
+            "Use Data" to "Guna Data",
+            "All" to "Semua",
+            "Vacations" to "Cuti",
+            "Festivals" to "Perayaan",
+            "Vacation" to "Cuti",
+            "Festival" to "Perayaan",
+            "Note" to "Nota",
+            "Pinned" to "Disemat",
+            "Pin" to "Semat",
+            "Remove" to "Buang",
+            "Month" to "Bulan",
+            "Year" to "Tahun",
+            "% Reset" to "% Set Semula",
+            "Pinch to zoom" to "Cubit untuk zum",
+            "+ Reminder" to "+ Peringatan",
+            "Day-before Fajr & Maghrib" to "Sehari sebelum pada Subuh & Maghrib",
+            "No holidays · Tap + Reminder to pin" to "Tiada cuti · Ketik + Peringatan",
+            "Public dates & Hijri days" to "Tarikh rasmi & hari Hijrah",
+            "No holidays this month" to "Tiada cuti bulan ini",
+            "Show All" to "Papar Semua",
+            "Written reminder..." to "Tulis peringatan...",
+            "Sends notification day before at Fajr & Maghrib" to "Hantar notifikasi sehari sebelum Subuh & Maghrib",
+            "Pin Reminder · " to "Semat Peringatan · ",
+            "Tap page for controls · Swipe to turn" to "Ketik halaman untuk kawalan · Leret untuk tukar",
+            "Close" to "Tutup",
+            "Index" to "Indeks",
+            "Stop Sign" to "Tanda Henti",
+            "Stop Sign Set" to "Tanda Disimpan",
+            "Cream" to "Krim",
+            "Sepia" to "Sepia",
+            "Night" to "Malam",
+            "Portrait" to "Potret",
+            "Rotate" to "Putar",
+            "Prev" to "Sblm",
+            "Enter page (1 - 604)" to "Masukkan halaman (1 - 604)",
+            "Jump to Mushaf Page" to "Pergi ke Halaman Mushaf",
+            "Go" to "Pergi",
+            "Quran Index · فهرس القرآن الكريم" to "Indeks Al-Quran",
+            "114 Surahs · 30 Juz · Stop Reading Sign" to "114 Surah · 30 Juzuk · Tanda Berhenti",
+            "Surahs (114)" to "Surah (114)",
+            "Juz (30)" to "Juzuk (30)",
+            "Stop & Marks" to "Penanda",
+            "Search Surah name or #" to "Cari nama Surah atau #",
+            " Ayahs · Page " to " Ayat · Hal. ",
+            "No matching Surah found" to "Tiada Surah sepadan",
+            "Clear search" to "Padam carian",
+            "STOP READING SIGN · علامة التوقف" to "TANDA BERHENTI BACAAN",
+            "No Stop Sign saved yet (tap any verse on a page)." to "Tiada tanda henti lagi (ketik ayat di halaman).",
+            "Resume Reading" to "Sambung Bacaan",
+            "Prayer Alarm (High Priority)" to "Penggera Solat (Keutamaan Tinggi)",
+            "Wake Up Before Sunrise" to "Bangun Sebelum Syuruk",
+            "Fajr pre-alarm was missed · Enter stop code before sunrise" to "Penggera Subuh terlepas · Masukkan kod sebelum Syuruk",
+            "Adhan is playing" to "Azan sedang berkumandang",
+            "Get ready to pray · Enter stop code to dismiss" to "Bersedia untuk solat · Masukkan kod untuk berhenti",
+            "Holiday & Event Reminders" to "Peringatan Cuti & Acara",
+            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "Notifikasi Subuh & Maghrib sehari sebelum acara"
+        ),
+        "tr" to mapOf(
+            "Prayer Times" to "Namaz Vakitleri",
+            "Get ready to pray" to "Namaza hazırlan",
+            "Schedule" to "Vakitler",
+            "Quran" to "Kur'an",
+            "Qibla" to "Kıble",
+            "Noble Quran" to "Kur'an-ı Kerim",
+            "Options" to "Seçenekler",
+            "Language" to "Dil",
+            "Switch between 8 app languages" to "8 uygulama dili arasında geçiş yapın",
+            "Got it" to "Anladım",
+            "Alarm & Tone" to "Alarm ve Ses",
+            "Timing, stop code, chimes" to "Süre, durdurma kodu, zil",
+            "Holidays" to "Tatiller",
+            "Public dates & Hijri calendar" to "Resmî günler ve Hicri takvim",
+            "Sync Clock" to "Saati Eşitle",
+            "Update exact internet time" to "İnternet saatini güncelle",
+            "City or place" to "Şehir veya konum",
+            "Get Times" to "Vakitleri Al",
+            "Loading..." to "Yükleniyor...",
+            "Internet Clock" to "İnternet Saati",
+            "Next alarm" to "Sonraki alarm",
+            "Today" to "Bugün",
+            "7-Day" to "7 Gün",
+            "7-Day Cache" to "7 Günlük Önbellek",
+            "Offline schedule synced on Wi-Fi." to "Çevrimdışı takvim Wi-Fi ile eşitlenir.",
+            "Refresh Cache" to "Önbelleği Yenile",
+            "Date" to "Tarih",
+            "Armed" to "Kurulu",
+            "Sunrise Backup" to "Güneş Yedek",
+            "Arms automatically if you miss stopping the Fajr alarm." to "Sabah alarmını kaçırırsanız otomatik devreye girer.",
+            "Next" to "Sonraki",
+            "Alarm " to "Alarm ",
+            "Auto if Fajr missed" to "Sabah kaçırılırsa otomatik",
+            "Alarm off" to "Alarm kapalı",
+            "All alarms off" to "Tüm alarmlar kapalı",
+            "Enable prayer below ↓" to "Aşağıdan bir vakti açın ↓",
+            "Backup Sunrise" to "Yedek Güneş",
+            "Adhan" to "Ezan",
+            "Adhan " to "Ezan ",
+            "Sunrise " to "Güneş ",
+            "Offline local clock" to "Çevrimdışı yerel saat",
+            "Local offline clock (weekly sync) · Device clock" to "Yerel saat (haftalık eşitleme)",
+            "Device clock matches internet" to "Cihaz saati internetle uyumlu",
+            "Clock Synced ✓" to "Saat Eşitlendi ✓",
+            "City Not Found" to "Şehir Bulunamadı",
+            "Could not find " to "Bulunamadı: ",
+            "Back" to "Geri",
+            "Alarm Rules" to "Alarm Kuralları",
+            "Pre-Prayer Lead" to "Namaz Öncesi Uyarı",
+            "15 min before prayer default" to "Varsayılan vakitten 15 dk önce",
+            "min" to "dk",
+            "Ring Limit" to "Çalma Süresi",
+            "Auto-stop duration" to "Otomatik durma süresi",
+            "Test Alarm" to "Alarmı Test Et",
+            "Stop Code" to "Durdurma Kodu",
+            "Digits show a one-hand keypad to silence the alarm early." to "Rakamlar alarmı erken susturmak için tuş takımı açar.",
+            "Save Code" to "Kodu Kaydet",
+            "Keypad unlock" to "Tuş takımı kilidi",
+            "Keyboard unlock" to "Klavye kilidi",
+            "Unsaved" to "Kaydedilmedi",
+            "Stop code saved: " to "Durdurma kodu kaydedildi: ",
+            "Choose File" to "Dosya Seç",
+            "Pre-Prayer Tone" to "Ön Uyarı Sesi",
+            "Alert chime or audio" to "Uyarı zili veya ses dosyası",
+            "Saved offline" to "Çevrimdışı kaydedildi",
+            "12s fade-in" to "12sn yavaş artış",
+            "Volume" to "Ses Düzeyi",
+            "Wi-Fi sync only" to "Yalnızca Wi-Fi ile eşitle",
+            "Wi-Fi Policy" to "Wi-Fi Politikası",
+            "Background clock and 7-day sync wait for Wi-Fi to save cellular data." to "Veri tasarrufu için eşitleme Wi-Fi bekler.",
+            "Default Adhan" to "Varsayılan Ezan",
+            "Plays at prayer time" to "Namaz vaktinde çalar",
+            "Plays in full" to "Tam çalar",
+            "Per-Prayer Tone" to "Vakte Özel Ses",
+            "Per-Prayer Adhan" to "Her Vakit İçin Ezan",
+            "Set a custom Adhan or chime for each daily prayer." to "Her günlük vakit için özel ezan veya zil seçin.",
+            "Override per prayer" to "Vakte göre özelleştir",
+            "Default" to "Varsayılan",
+            "File: " to "Dosya: ",
+            "Stop Adhan" to "Ezanı Durdur",
+            "Wake up before sunrise" to "Güneş doğmadan uyan",
+            "AUTO-STOPS IN" to "OTOMATİK DURUR:",
+            "Enter stop code" to "Durdurma kodunu girin",
+            "Incorrect code — try again" to "Yanlış kod — tekrar deneyin",
+            "Clear" to "Temizle",
+            "Stop Alarm" to "Alarmı Durdur",
+            "Test" to "Test",
+            "Qibla Compass" to "Kıble Pusulası",
+            "Offline Qibla GPS" to "Çevrimdışı Kıble GPS",
+            "GPS locks your Qibla angle once and turns off immediately with zero mobile data." to "GPS Kıble açısını bir kez kilitler ve veri harcamadan kapanır.",
+            "Locating..." to "Konum alınıyor...",
+            "Update GPS" to "GPS Güncelle",
+            "City changed" to "Şehir değişti",
+            "GPS lock needed" to "GPS kilidi gerekli",
+            "Tap once for offline Qibla" to "Çevrimdışı Kıble için dokunun",
+            "Use GPS" to "GPS Kullan",
+            "Lock GPS first" to "Önce GPS'i kilitleyin",
+            "Facing Qibla" to "Kıbleye Yöneldiniz",
+            "Qibla Angle" to "Kıble Açısı",
+            "Facing" to "Yönünüz",
+            "Distance" to "Mesafe",
+            "km" to "km",
+            "No compass sensor" to "Pusula sensörü yok",
+            "Move phone in figure-8" to "Telefonu 8 çizerek kalibre edin",
+            "Turn On GPS" to "GPS'i Aç",
+            "Open GPS" to "GPS Ayarları",
+            "Cancel" to "İptal",
+            "GPS off. Turn GPS on to set Qibla." to "GPS kapalı. Kıble için GPS'i açın.",
+            "Location unavailable" to "Konum kullanılamıyor",
+            "GPS unavailable" to "GPS kullanılamıyor",
+            "GPS timeout. Try outdoors." to "GPS zaman aşımı. Açık alanda deneyin.",
+            "Allow location to lock Qibla" to "Kıble için konum izni verin",
+            "City Changed" to "Şehir Değişti",
+            "Later" to "Sonra",
+            "Audio File" to "Ses Dosyası",
+            "System Alarm" to "Sistem Zili",
+            "Select Audio" to "Ses Seç",
+            "Saved offline ✓ · " to "Çevrimdışı kaydedildi ✓ · ",
+            "Custom Ringtone" to "Özel Zil Sesi",
+            "Wi-Fi Off" to "Wi-Fi Kapalı",
+            "Use mobile data for one sync?" to "Tek eşitleme için mobil veri kullanılsın mı?",
+            "Use Data" to "Veri Kullan",
+            "All" to "Tümü",
+            "Vacations" to "Tatiller",
+            "Festivals" to "Bayramlar",
+            "Vacation" to "Tatil",
+            "Festival" to "Bayram",
+            "Note" to "Not",
+            "Pinned" to "Sabitlendi",
+            "Pin" to "Sabitle",
+            "Remove" to "Kaldır",
+            "Month" to "Ay",
+            "Year" to "Yıl",
+            "% Reset" to "% Sıfırla",
+            "Pinch to zoom" to "Yakınlaştır",
+            "+ Reminder" to "+ Hatırlatıcı",
+            "Day-before Fajr & Maghrib" to "Bir gün önce Sabah ve Akşam",
+            "No holidays · Tap + Reminder to pin" to "Tatil yok · + Hatırlatıcı'ya dokunun",
+            "Public dates & Hijri days" to "Resmî tarihler ve Hicri günler",
+            "No holidays this month" to "Bu ay tatil yok",
+            "Show All" to "Tümünü Göster",
+            "Written reminder..." to "Hatırlatma yazın...",
+            "Sends notification day before at Fajr & Maghrib" to "Bir gün önce Sabah ve Akşamda bildirim gönderir",
+            "Pin Reminder · " to "Hatırlatıcı Sabitle · ",
+            "Tap page for controls · Swipe to turn" to "Kontroller için dokunun · Çevirmek için kaydırın",
+            "Close" to "Kapat",
+            "Index" to "Fihrist",
+            "Stop Sign" to "Durma İşareti",
+            "Stop Sign Set" to "İşaret Konuldu",
+            "Cream" to "Krem",
+            "Sepia" to "Sepya",
+            "Night" to "Gece",
+            "Portrait" to "Dikey",
+            "Rotate" to "Döndür",
+            "Prev" to "Önceki",
+            "Enter page (1 - 604)" to "Sayfa girin (1 - 604)",
+            "Jump to Mushaf Page" to "Mushaf Sayfasına Git",
+            "Go" to "Git",
+            "Quran Index · فهرس القرآن الكريم" to "Kur'an Fihristi",
+            "114 Surahs · 30 Juz · Stop Reading Sign" to "114 Sure · 30 Cüz · Durma İşareti",
+            "Surahs (114)" to "Sureler (114)",
+            "Juz (30)" to "Cüzler (30)",
+            "Stop & Marks" to "İşaretler",
+            "Search Surah name or #" to "Sure adı veya no ara",
+            " Ayahs · Page " to " Ayet · Sayfa ",
+            "No matching Surah found" to "Eşleşen sure bulunamadı",
+            "Clear search" to "Aramayı temizle",
+            "STOP READING SIGN · علامة التوقف" to "OKUMA DURMA İŞARETİ",
+            "No Stop Sign saved yet (tap any verse on a page)." to "Kayıtlı işaret yok (bir ayete dokunun).",
+            "Resume Reading" to "Okumaya Devam Et",
+            "Prayer Alarm (High Priority)" to "Namaz Alarmı (Yüksek Öncelik)",
+            "Wake Up Before Sunrise" to "Güneş Doğmadan Uyan",
+            "Fajr pre-alarm was missed · Enter stop code before sunrise" to "Sabah uyarısı kaçırıldı · Güneşten önce kodu girin",
+            "Adhan is playing" to "Ezan okunuyor",
+            "Get ready to pray · Enter stop code to dismiss" to "Namaza hazırlanın · Durdurmak için kodu girin",
+            "Holiday & Event Reminders" to "Tatil ve Etkinlik Hatırlatıcıları",
+            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "Sabitlenen günler için bir gün önce Sabah ve Akşam bildirimi"
+        ),
+        "ur" to mapOf(
+            "Prayer Times" to "اوقاتِ نماز",
+            "Get ready to pray" to "نماز کے لیے تیار ہوں",
+            "Schedule" to "اوقات",
+            "Quran" to "قرآن",
+            "Qibla" to "قبلہ",
+            "Noble Quran" to "قرآنِ مجید",
+            "Options" to "اختیارات",
+            "Language" to "زبان",
+            "Switch between 8 app languages" to "8 زبانوں میں تبدیل کریں",
+            "Got it" to "سمجھ گیا",
+            "Alarm & Tone" to "الارم اور نغمہ",
+            "Timing, stop code, chimes" to "اوقات، اسٹاپ کوڈ، گھنٹی",
+            "Holidays" to "تعطیلات",
+            "Public dates & Hijri calendar" to "سرکاری ایام اور ہجری تقویم",
+            "Sync Clock" to "گھڑی ہم آہنگ کریں",
+            "Update exact internet time" to "انٹرنیٹ کا درست وقت اپ ڈیٹ کریں",
+            "City or place" to "شہر یا مقام",
+            "Get Times" to "اوقات حاصل کریں",
+            "Loading..." to "لوڈ ہو رہا ہے...",
+            "Internet Clock" to "انٹرنیٹ گھڑی",
+            "Next alarm" to "اگلا الارم",
+            "Today" to "آج",
+            "7-Day" to "7 دن",
+            "7-Day Cache" to "7 دن کا محفوظ جدول",
+            "Offline schedule synced on Wi-Fi." to "آف لائن جدول وائی فائی سے اپ ڈیٹ ہوتا ہے۔",
+            "Refresh Cache" to "تازہ کریں",
+            "Date" to "تاریخ",
+            "Armed" to "فعال",
+            "Sunrise Backup" to "طلوع بیک اپ",
+            "Arms automatically if you miss stopping the Fajr alarm." to "فجر کا الارم بند نہ کرنے پر خودکار فعال ہوتا ہے۔",
+            "Next" to "اگلا",
+            "Alarm " to "الارم ",
+            "Auto if Fajr missed" to "فجر رہ جانے پر خودکار",
+            "Alarm off" to "الارم بند ہے",
+            "All alarms off" to "تمام الارم بند ہیں",
+            "Enable prayer below ↓" to "ذیل میں کوئی نماز فعال کریں ↓",
+            "Backup Sunrise" to "طلوع بیک اپ",
+            "Adhan" to "اذان",
+            "Adhan " to "اذان ",
+            "Sunrise " to "طلوعِ آفتاب ",
+            "Offline local clock" to "مقامی آف لائن گھڑی",
+            "Local offline clock (weekly sync) · Device clock" to "مقامی گھڑی (ہفتہ وار)",
+            "Device clock matches internet" to "فون کی گھڑی درست ہے",
+            "Clock Synced ✓" to "گھڑی درست ہو گئی ✓",
+            "City Not Found" to "شہر نہیں ملا",
+            "Could not find " to "نہیں مل سکا: ",
+            "Back" to "واپس",
+            "Alarm Rules" to "الارم کے اصول",
+            "Pre-Prayer Lead" to "نماز سے قبل اطلاع",
+            "15 min before prayer default" to "پہلے از وقت 15 منٹ پہلے",
+            "min" to "منٹ",
+            "Ring Limit" to "بجنے کی مدت",
+            "Auto-stop duration" to "خودکار بند ہونے کا وقت",
+            "Test Alarm" to "الارم ٹیسٹ کریں",
+            "Stop Code" to "اسٹاپ کوڈ",
+            "Digits show a one-hand keypad to silence the alarm early." to "ہندسے جلدی الارم بند کرنے کے لیے کی پیڈ دکھاتے ہیں۔",
+            "Save Code" to "کوڈ محفوظ کریں",
+            "Keypad unlock" to "کی پیڈ سے بند کریں",
+            "Keyboard unlock" to "کی بورڈ سے بند کریں",
+            "Unsaved" to "غیر محفوظ",
+            "Stop code saved: " to "اسٹاپ کوڈ محفوظ: ",
+            "Choose File" to "فائل منتخب کریں",
+            "Pre-Prayer Tone" to "نماز سے پہلے کی دھن",
+            "Alert chime or audio" to "انتباہی گھنٹی یا آڈیو",
+            "Saved offline" to "آف لائن محفوظ",
+            "12s fade-in" to "12 سیکنڈ بتدریج آواز",
+            "Volume" to "آواز",
+            "Wi-Fi sync only" to "صرف وائی فائی سے ہم آہنگ",
+            "Wi-Fi Policy" to "وائی فائی پالیسی",
+            "Background clock and 7-day sync wait for Wi-Fi to save cellular data." to "موبائل ڈیٹا بچانے کے لیے وائی فائی کا انتظار رہتا ہے۔",
+            "Default Adhan" to "بنیادی اذان",
+            "Plays at prayer time" to "نماز کے وقت بجتی ہے",
+            "Plays in full" to "مکمل بجتی ہے",
+            "Per-Prayer Tone" to "ہر نماز کی الگ آواز",
+            "Per-Prayer Adhan" to "ہر نماز کی اذان",
+            "Set a custom Adhan or chime for each daily prayer." to "ہر نماز کے لیے اپنی پسند کی اذان مقرر کریں۔",
+            "Override per prayer" to "نماز کے لحاظ سے منتخب کریں",
+            "Default" to "بنیادی",
+            "File: " to "فائل: ",
+            "Stop Adhan" to "اذان بند کریں",
+            "Wake up before sunrise" to "طلوعِ آفتاب سے پہلے جاگیں",
+            "AUTO-STOPS IN" to "خودکار بند ہو گا",
+            "Enter stop code" to "اسٹاپ کوڈ درج کریں",
+            "Incorrect code — try again" to "غلط کوڈ — دوبارہ کوشش کریں",
+            "Clear" to "صاف",
+            "Stop Alarm" to "الارم بند کریں",
+            "Test" to "ٹیسٹ",
+            "Qibla Compass" to "قطب نما قبلہ",
+            "Offline Qibla GPS" to "آف لائن قبلہ GPS",
+            "GPS locks your Qibla angle once and turns off immediately with zero mobile data." to "GPS بغیر انٹرنیٹ ایک بار قبلہ رخ مقرر کر کے بند ہو جاتا ہے۔",
+            "Locating..." to "تلاش جاری...",
+            "Update GPS" to "GPS اپ ڈیٹ",
+            "City changed" to "شہر بدل گیا",
+            "GPS lock needed" to "GPS درکار ہے",
+            "Tap once for offline Qibla" to "آف لائن قبلہ کے لیے ایک بار دبائیں",
+            "Use GPS" to "GPS استعمال کریں",
+            "Lock GPS first" to "پہلے GPS مقرر کریں",
+            "Facing Qibla" to "آپ قبلہ رخ ہیں",
+            "Qibla Angle" to "قبلہ زاویہ",
+            "Facing" to "آپ کا رخ",
+            "Distance" to "فاصلہ",
+            "km" to "کلومیٹر",
+            "No compass sensor" to "کمپاس سینسر نہیں ہے",
+            "Move phone in figure-8" to "فون کو 8 کی شکل میں گھمائیں",
+            "Turn On GPS" to "GPS آن کریں",
+            "Open GPS" to "GPS کھولیں",
+            "Cancel" to "منسوخ",
+            "GPS off. Turn GPS on to set Qibla." to "GPS بند ہے۔ قبلہ کے لیے GPS آن کریں۔",
+            "Location unavailable" to "مقام دستیاب نہیں",
+            "GPS unavailable" to "GPS دستیاب نہیں",
+            "GPS timeout. Try outdoors." to "GPS وقت ختم۔ باہر کوشش کریں۔",
+            "Allow location to lock Qibla" to "قبلہ کے لیے مقام کی اجازت دیں",
+            "City Changed" to "شہر تبدیل ہو گیا",
+            "Later" to "بعد میں",
+            "Audio File" to "آڈیو فائل",
+            "System Alarm" to "سسٹم الارم",
+            "Select Audio" to "آڈیو منتخب کریں",
+            "Saved offline ✓ · " to "محفوظ ہو گیا ✓ · ",
+            "Custom Ringtone" to "مخصوص رنگ ٹون",
+            "Wi-Fi Off" to "وائی فائی بند ہے",
+            "Use mobile data for one sync?" to "ایک بار کے لیے موبائل ڈیٹا استعمال کریں؟",
+            "Use Data" to "ڈیٹا استعمال کریں",
+            "All" to "سب",
+            "Vacations" to "تعطیلات",
+            "Festivals" to "تہوار",
+            "Vacation" to "تعطیل",
+            "Festival" to "تہوار",
+            "Note" to "نوٹ",
+            "Pinned" to "نشان زد",
+            "Pin" to "محفوظ کریں",
+            "Remove" to "حذف",
+            "Month" to "مہینہ",
+            "Year" to "سال",
+            "% Reset" to "% ری سیٹ",
+            "Pinch to zoom" to "زوم کریں",
+            "+ Reminder" to "+ یاددہانی",
+            "Day-before Fajr & Maghrib" to "ایک دن پہلے فجر و مغرب میں اطلاع",
+            "No holidays · Tap + Reminder to pin" to "کوئی تعطیل نہیں · + یاددہانی دبائیں",
+            "Public dates & Hijri days" to "سرکاری تواریخ اور ہجری ایام",
+            "No holidays this month" to "اس ماہ کوئی تعطیل نہیں",
+            "Show All" to "سب دکھائیں",
+            "Written reminder..." to "یاددہانی لکھیں...",
+            "Sends notification day before at Fajr & Maghrib" to "تقریب سے ایک دن پہلے فجر و مغرب پر اطلاع بھیجتا ہے",
+            "Pin Reminder · " to "یاددہانی محفوظ · ",
+            "Tap page for controls · Swipe to turn" to "اختیارات کے لیے دبائیں · صفحہ پلٹنے کو سوائپ کریں",
+            "Close" to "بند کریں",
+            "Index" to "فہرست",
+            "Stop Sign" to "علامتِ توقف",
+            "Stop Sign Set" to "نشان لگ گیا",
+            "Cream" to "کریم",
+            "Sepia" to "کاغذی",
+            "Night" to "رات",
+            "Portrait" to "عمودی",
+            "Rotate" to "گھمائیں",
+            "Prev" to "پچھلا",
+            "Enter page (1 - 604)" to "صفحہ نمبر (1 - 604)",
+            "Jump to Mushaf Page" to "مصحف کے صفحے پر جائیں",
+            "Go" to "جائیں",
+            "Quran Index · فهرس القرآن الكريم" to "قرآنِ مجید کی فہرست",
+            "114 Surahs · 30 Juz · Stop Reading Sign" to "114 سورتیں · 30 پارے · علامتِ توقف",
+            "Surahs (114)" to "سورتیں (114)",
+            "Juz (30)" to "پارے (30)",
+            "Stop & Marks" to "نشانیاں",
+            "Search Surah name or #" to "سورہ کا نام یا نمبر تلاش کریں",
+            " Ayahs · Page " to " آیات · صفحہ ",
+            "No matching Surah found" to "کوئی سورہ نہیں ملی",
+            "Clear search" to "تلاش صاف کریں",
+            "STOP READING SIGN · علامة التوقف" to "تلاوت روکنے کی علامت",
+            "No Stop Sign saved yet (tap any verse on a page)." to "ابھی کوئی علامت محفوظ نہیں (کسی آیت پر دبائیں)۔",
+            "Resume Reading" to "تلاوت جاری رکھیں",
+            "Prayer Alarm (High Priority)" to "نماز کا الارم",
+            "Wake Up Before Sunrise" to "طلوعِ آفتاب سے پہلے جاگیں",
+            "Fajr pre-alarm was missed · Enter stop code before sunrise" to "فجر کا الارم چھوٹ گیا · طلوع سے پہلے کوڈ درج کریں",
+            "Adhan is playing" to "اذان جاری ہے",
+            "Get ready to pray · Enter stop code to dismiss" to "نماز کی تیاری کریں · بند کرنے کے لیے کوڈ درج کریں",
+            "Holiday & Event Reminders" to "تعطیلات اور تقریب یاددہانی",
+            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "ایک دن پہلے فجر و مغرب پر اطلاع"
+        ),
+        "fr" to mapOf(
+            "Prayer Times" to "Heures de Prière",
+            "Get ready to pray" to "Préparez-vous à prier",
+            "Schedule" to "Horaires",
+            "Quran" to "Coran",
+            "Qibla" to "Qibla",
+            "Noble Quran" to "Saint Coran",
+            "Options" to "Options",
+            "Language" to "Langue",
+            "Switch between 8 app languages" to "Basculer entre 8 langues",
+            "Got it" to "Compris",
+            "Alarm & Tone" to "Alarme & Son",
+            "Timing, stop code, chimes" to "Délai, code d'arrêt, sons",
+            "Holidays" to "Jours fériés",
+            "Public dates & Hijri calendar" to "Jours fériés et calendrier hégirien",
+            "Sync Clock" to "Synchro Horloge",
+            "Update exact internet time" to "Actualiser l'heure atomique",
+            "City or place" to "Ville ou lieu",
+            "Get Times" to "Horaires",
+            "Loading..." to "Chargement...",
+            "Internet Clock" to "Horloge Internet",
+            "Next alarm" to "Prochaine alarme",
+            "Today" to "Aujourd'hui",
+            "7-Day" to "7 Jours",
+            "7-Day Cache" to "Cache 7 jours",
+            "Offline schedule synced on Wi-Fi." to "Horaires hors ligne synchronisés par Wi-Fi.",
+            "Refresh Cache" to "Actualiser le cache",
+            "Date" to "Date",
+            "Armed" to "Activée",
+            "Sunrise Backup" to "Secours Chourouq",
+            "Arms automatically if you miss stopping the Fajr alarm." to "S'active si l'alarme du Fajr n'est pas arrêtée.",
+            "Next" to "Suiv.",
+            "Alarm " to "Alarme ",
+            "Auto if Fajr missed" to "Auto si Fajr manqué",
+            "Alarm off" to "Alarme désactivée",
+            "All alarms off" to "Alarmes désactivées",
+            "Enable prayer below ↓" to "Activez une prière ci-dessous ↓",
+            "Backup Sunrise" to "Secours Chourouq",
+            "Adhan" to "Adhan",
+            "Adhan " to "Adhan ",
+            "Sunrise " to "Chourouq ",
+            "Offline local clock" to "Horloge locale hors ligne",
+            "Local offline clock (weekly sync) · Device clock" to "Horloge locale (synchro hebdo)",
+            "Device clock matches internet" to "L'horloge correspond à Internet",
+            "Clock Synced ✓" to "Horloge synchro ✓",
+            "City Not Found" to "Ville introuvable",
+            "Could not find " to "Introuvable : ",
+            "Back" to "Retour",
+            "Alarm Rules" to "Règles d'alarme",
+            "Pre-Prayer Lead" to "Rappel préalable",
+            "15 min before prayer default" to "15 min avant par défaut",
+            "min" to "min",
+            "Ring Limit" to "Durée de sonnerie",
+            "Auto-stop duration" to "Arrêt automatique après",
+            "Test Alarm" to "Tester l'alarme",
+            "Stop Code" to "Code d'arrêt",
+            "Digits show a one-hand keypad to silence the alarm early." to "Les chiffres affichent un pavé numérique pour arrêter tôt.",
+            "Save Code" to "Enregistrer",
+            "Keypad unlock" to "Déverrouillage pavé",
+            "Keyboard unlock" to "Déverrouillage clavier",
+            "Unsaved" to "Non enregistré",
+            "Stop code saved: " to "Code enregistré : ",
+            "Choose File" to "Choisir fichier",
+            "Pre-Prayer Tone" to "Son avant prière",
+            "Alert chime or audio" to "Sonnerie ou fichier audio",
+            "Saved offline" to "Enregistré hors ligne",
+            "12s fade-in" to "Fondu progressif 12s",
+            "Volume" to "Volume",
+            "Wi-Fi sync only" to "Synchro Wi-Fi uniquement",
+            "Wi-Fi Policy" to "Politique Wi-Fi",
+            "Background clock and 7-day sync wait for Wi-Fi to save cellular data." to "La synchro attend le Wi-Fi pour économiser les données.",
+            "Default Adhan" to "Adhan par défaut",
+            "Plays at prayer time" to "Joue à l'heure de prière",
+            "Plays in full" to "Joue en entier",
+            "Per-Prayer Tone" to "Son par prière",
+            "Per-Prayer Adhan" to "Adhan par prière",
+            "Set a custom Adhan or chime for each daily prayer." to "Choisissez un Adhan pour chaque prière.",
+            "Override per prayer" to "Personnaliser par prière",
+            "Default" to "Par défaut",
+            "File: " to "Fichier : ",
+            "Stop Adhan" to "Arrêter l'Adhan",
+            "Wake up before sunrise" to "Réveil avant le lever",
+            "AUTO-STOPS IN" to "ARRÊT AUTO DANS",
+            "Enter stop code" to "Saisir le code d'arrêt",
+            "Incorrect code — try again" to "Code incorrect — réessayez",
+            "Clear" to "Effacer",
+            "Stop Alarm" to "Arrêter l'alarme",
+            "Test" to "Test",
+            "Qibla Compass" to "Boussole Qibla",
+            "Offline Qibla GPS" to "GPS Qibla hors ligne",
+            "GPS locks your Qibla angle once and turns off immediately with zero mobile data." to "Le GPS verrouille l'angle Qibla une fois sans données mobiles.",
+            "Locating..." to "Localisation...",
+            "Update GPS" to "MAJ GPS",
+            "City changed" to "Ville modifiée",
+            "GPS lock needed" to "Verrou GPS requis",
+            "Tap once for offline Qibla" to "Appuyez pour Qibla hors ligne",
+            "Use GPS" to "Utiliser GPS",
+            "Lock GPS first" to "Verrouillez d'abord le GPS",
+            "Facing Qibla" to "Face à la Qibla",
+            "Qibla Angle" to "Angle Qibla",
+            "Facing" to "Direction",
+            "Distance" to "Distance",
+            "km" to "km",
+            "No compass sensor" to "Aucun capteur boussole",
+            "Move phone in figure-8" to "Déplacez en huit (8)",
+            "Turn On GPS" to "Activer le GPS",
+            "Open GPS" to "Ouvrir GPS",
+            "Cancel" to "Annuler",
+            "GPS off. Turn GPS on to set Qibla." to "GPS désactivé. Activez-le pour la Qibla.",
+            "Location unavailable" to "Position indisponible",
+            "GPS unavailable" to "GPS indisponible",
+            "GPS timeout. Try outdoors." to "Délai GPS dépassé. Essayez dehors.",
+            "Allow location to lock Qibla" to "Autorisez la position pour la Qibla",
+            "City Changed" to "Ville modifiée",
+            "Later" to "Plus tard",
+            "Audio File" to "Fichier audio",
+            "System Alarm" to "Alarme système",
+            "Select Audio" to "Choisir l'audio",
+            "Saved offline ✓ · " to "Enregistré ✓ · ",
+            "Custom Ringtone" to "Sonnerie personnalisée",
+            "Wi-Fi Off" to "Wi-Fi désactivé",
+            "Use mobile data for one sync?" to "Utiliser les données pour une synchro ?",
+            "Use Data" to "Autoriser",
+            "All" to "Tout",
+            "Vacations" to "Congés",
+            "Festivals" to "Fêtes",
+            "Vacation" to "Congé",
+            "Festival" to "Fête",
+            "Note" to "Note",
+            "Pinned" to "Épinglé",
+            "Pin" to "Épingler",
+            "Remove" to "Retirer",
+            "Month" to "Mois",
+            "Year" to "Année",
+            "% Reset" to "% Réinit.",
+            "Pinch to zoom" to "Pincer pour zoomer",
+            "+ Reminder" to "+ Rappel",
+            "Day-before Fajr & Maghrib" to "La veille au Fajr & Maghrib",
+            "No holidays · Tap + Reminder to pin" to "Aucun événement · + Rappel",
+            "Public dates & Hijri days" to "Jours fériés et dates hégiriennes",
+            "No holidays this month" to "Aucun jour férié ce mois-ci",
+            "Show All" to "Tout afficher",
+            "Written reminder..." to "Écrire un rappel...",
+            "Sends notification day before at Fajr & Maghrib" to "Notifie la veille au Fajr et au Maghrib",
+            "Pin Reminder · " to "Épingler Rappel · ",
+            "Tap page for controls · Swipe to turn" to "Appuyer pour options · Glisser pour tourner",
+            "Close" to "Fermer",
+            "Index" to "Index",
+            "Stop Sign" to "Marque d'arrêt",
+            "Stop Sign Set" to "Marqué",
+            "Cream" to "Crème",
+            "Sepia" to "Sépia",
+            "Night" to "Nuit",
+            "Portrait" to "Portrait",
+            "Rotate" to "Pivoter",
+            "Prev" to "Préc.",
+            "Enter page (1 - 604)" to "Entrer la page (1 - 604)",
+            "Jump to Mushaf Page" to "Aller à la page du Moushaf",
+            "Go" to "Aller",
+            "Quran Index · فهرس القرآن الكريم" to "Index du Saint Coran",
+            "114 Surahs · 30 Juz · Stop Reading Sign" to "114 Sourates · 30 Juz · Signet d'arrêt",
+            "Surahs (114)" to "Sourates (114)",
+            "Juz (30)" to "Juz (30)",
+            "Stop & Marks" to "Signets",
+            "Search Surah name or #" to "Rechercher une sourate ou n°",
+            " Ayahs · Page " to " Versets · Page ",
+            "No matching Surah found" to "Aucune sourate trouvée",
+            "Clear search" to "Effacer",
+            "STOP READING SIGN · علامة التوقف" to "MARQUE D'ARRÊT DE LECTURE",
+            "No Stop Sign saved yet (tap any verse on a page)." to "Aucune marque (appuyez sur un verset).",
+            "Resume Reading" to "Reprendre la lecture",
+            "Prayer Alarm (High Priority)" to "Alarme de Prière (Haute Priorité)",
+            "Wake Up Before Sunrise" to "Réveil avant le lever",
+            "Fajr pre-alarm was missed · Enter stop code before sunrise" to "Pré-alarme Fajr manquée · Entrez le code avant Chourouq",
+            "Adhan is playing" to "L'Adhan est en cours",
+            "Get ready to pray · Enter stop code to dismiss" to "Préparez-vous · Entrez le code pour arrêter",
+            "Holiday & Event Reminders" to "Rappels de Fêtes et Événements",
+            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "Notifications la veille au Fajr et au Maghrib"
+        ),
+        "ru" to mapOf(
+            "Prayer Times" to "Время молитв",
+            "Get ready to pray" to "Готовьтесь к молитве",
+            "Schedule" to "Расписание",
+            "Quran" to "Коран",
+            "Qibla" to "Кибла",
+            "Noble Quran" to "Священный Коран",
+            "Options" to "Настройки",
+            "Language" to "Язык",
+            "Switch between 8 app languages" to "Выбор из 8 языков",
+            "Got it" to "Понятно",
+            "Alarm & Tone" to "Будильник и звук",
+            "Timing, stop code, chimes" to "Время, код сброса, мелодии",
+            "Holidays" to "Праздники",
+            "Public dates & Hijri calendar" to "Даты и календарь Хиджры",
+            "Sync Clock" to "Синхр. часов",
+            "Update exact internet time" to "Обновить точное время",
+            "City or place" to "Город или место",
+            "Get Times" to "Получить",
+            "Loading..." to "Загрузка...",
+            "Internet Clock" to "Интернет-часы",
+            "Next alarm" to "След. будильник",
+            "Today" to "Сегодня",
+            "7-Day" to "7 дней",
+            "7-Day Cache" to "Кэш на 7 дней",
+            "Offline schedule synced on Wi-Fi." to "Офлайн-расписание синхронизируется по Wi-Fi.",
+            "Refresh Cache" to "Обновить кэш",
+            "Date" to "Дата",
+            "Armed" to "Вкл.",
+            "Sunrise Backup" to "Резерв Восхода",
+            "Arms automatically if you miss stopping the Fajr alarm." to "Включается, если пропущен будильник Фаджра.",
+            "Next" to "След.",
+            "Alarm " to "Сигнал ",
+            "Auto if Fajr missed" to "Авто при пропуске Фаджра",
+            "Alarm off" to "Будильник выкл.",
+            "All alarms off" to "Все будильники выкл.",
+            "Enable prayer below ↓" to "Включите молитву ниже ↓",
+            "Backup Sunrise" to "Резерв Восхода",
+            "Adhan" to "Азан",
+            "Adhan " to "Азан ",
+            "Sunrise " to "Восход ",
+            "Offline local clock" to "Локальные часы (офлайн)",
+            "Local offline clock (weekly sync) · Device clock" to "Локальные часы",
+            "Device clock matches internet" to "Часы совпадают с интернетом",
+            "Clock Synced ✓" to "Часы синхронизированы ✓",
+            "City Not Found" to "Город не найден",
+            "Could not find " to "Не найдено: ",
+            "Back" to "Назад",
+            "Alarm Rules" to "Правила будильника",
+            "Pre-Prayer Lead" to "Напоминание до",
+            "15 min before prayer default" to "По умолчанию 15 мин",
+            "min" to "мин",
+            "Ring Limit" to "Длительность",
+            "Auto-stop duration" to "Автоотключение через",
+            "Test Alarm" to "Тест будильника",
+            "Stop Code" to "Код остановки",
+            "Digits show a one-hand keypad to silence the alarm early." to "Цифры показывают удобную клавиатуру для сброса.",
+            "Save Code" to "Сохранить",
+            "Keypad unlock" to "Цифровая клавиатура",
+            "Keyboard unlock" to "Текстовый ввод",
+            "Unsaved" to "Не сохранено",
+            "Stop code saved: " to "Код сохранён: ",
+            "Choose File" to "Выбрать файл",
+            "Pre-Prayer Tone" to "Сигнал до молитвы",
+            "Alert chime or audio" to "Мелодия или аудиофайл",
+            "Saved offline" to "Сохранено офлайн",
+            "12s fade-in" to "Плавный старт 12с",
+            "Volume" to "Громкость",
+            "Wi-Fi sync only" to "Синхронизация только по Wi-Fi",
+            "Wi-Fi Policy" to "Политика Wi-Fi",
+            "Background clock and 7-day sync wait for Wi-Fi to save cellular data." to "Синхронизация ждёт Wi-Fi для экономии трафика.",
+            "Default Adhan" to "Азан по умолчанию",
+            "Plays at prayer time" to "Звучит в начале молитвы",
+            "Plays in full" to "Звучит полностью",
+            "Per-Prayer Tone" to "Звук для каждой молитвы",
+            "Per-Prayer Adhan" to "Азан для каждой молитвы",
+            "Set a custom Adhan or chime for each daily prayer." to "Выберите свой Азан для каждой молитвы.",
+            "Override per prayer" to "Настроить отдельно",
+            "Default" to "По умолч.",
+            "File: " to "Файл: ",
+            "Stop Adhan" to "Остановить Азан",
+            "Wake up before sunrise" to "Подъём до восхода",
+            "AUTO-STOPS IN" to "АВТООТКЛЮЧЕНИЕ ЧЕРЕЗ",
+            "Enter stop code" to "Введите код остановки",
+            "Incorrect code — try again" to "Неверный код — повторите",
+            "Clear" to "Сброс",
+            "Stop Alarm" to "Выключить",
+            "Test" to "Тест",
+            "Qibla Compass" to "Компас Киблы",
+            "Offline Qibla GPS" to "Офлайн GPS Киблы",
+            "GPS locks your Qibla angle once and turns off immediately with zero mobile data." to "GPS фиксирует угол Киблы без мобильного трафика.",
+            "Locating..." to "Поиск...",
+            "Update GPS" to "Обновить GPS",
+            "City changed" to "Город изменён",
+            "GPS lock needed" to "Нужен GPS",
+            "Tap once for offline Qibla" to "Нажмите один раз для Киблы",
+            "Use GPS" to "Вкл. GPS",
+            "Lock GPS first" to "Сначала найдите GPS",
+            "Facing Qibla" to "Вы направлены на Киблу",
+            "Qibla Angle" to "Угол Киблы",
+            "Facing" to "Направление",
+            "Distance" to "Расстояние",
+            "km" to "км",
+            "No compass sensor" to "Нет датчика компаса",
+            "Move phone in figure-8" to "Поводите телефоном восьмёркой",
+            "Turn On GPS" to "Включите GPS",
+            "Open GPS" to "Настройки GPS",
+            "Cancel" to "Отмена",
+            "GPS off. Turn GPS on to set Qibla." to "GPS выкл. Включите GPS для Киблы.",
+            "Location unavailable" to "Геолокация недоступна",
+            "GPS unavailable" to "GPS недоступен",
+            "GPS timeout. Try outdoors." to "Время GPS истекло. Выйдите на улицу.",
+            "Allow location to lock Qibla" to "Разрешите доступ к геолокации",
+            "City Changed" to "Город изменён",
+            "Later" to "Позже",
+            "Audio File" to "Аудиофайл",
+            "System Alarm" to "Системный сигнал",
+            "Select Audio" to "Выбор звука",
+            "Saved offline ✓ · " to "Сохранено ✓ · ",
+            "Custom Ringtone" to "Свой сигнал",
+            "Wi-Fi Off" to "Wi-Fi отключён",
+            "Use mobile data for one sync?" to "Использовать мобильную сеть для синхронизации?",
+            "Use Data" to "Разрешить",
+            "All" to "Все",
+            "Vacations" to "Выходные",
+            "Festivals" to "Праздники",
+            "Vacation" to "Выходной",
+            "Festival" to "Праздник",
+            "Note" to "Заметка",
+            "Pinned" to "Закреплено",
+            "Pin" to "Закрепить",
+            "Remove" to "Удалить",
+            "Month" to "Месяц",
+            "Year" to "Год",
+            "% Reset" to "% Сброс",
+            "Pinch to zoom" to "Масштаб щипком",
+            "+ Reminder" to "+ Напоминание",
+            "Day-before Fajr & Maghrib" to "Накануне в Фаджр и Магриб",
+            "No holidays · Tap + Reminder to pin" to "Нет праздников · + Напоминание",
+            "Public dates & Hijri days" to "Праздники и даты Хиджры",
+            "No holidays this month" to "В этом месяце нет праздников",
+            "Show All" to "Показать все",
+            "Written reminder..." to "Текст напоминания...",
+            "Sends notification day before at Fajr & Maghrib" to "Уведомляет накануне во время Фаджра и Магриба",
+            "Pin Reminder · " to "Закрепить напоминание · ",
+            "Tap page for controls · Swipe to turn" to "Нажмите для меню · Свайп для перелистывания",
+            "Close" to "Закрыть",
+            "Index" to "Оглавление",
+            "Stop Sign" to "Закладка",
+            "Stop Sign Set" to "Установлена",
+            "Cream" to "Крем",
+            "Sepia" to "Сепия",
+            "Night" to "Ночь",
+            "Portrait" to "Портрет",
+            "Rotate" to "Повернуть",
+            "Prev" to "Пред.",
+            "Enter page (1 - 604)" to "Введите страницу (1 - 604)",
+            "Jump to Mushaf Page" to "Перейти к странице Мусхафа",
+            "Go" to "Перейти",
+            "Quran Index · فهرس القرآن الكريم" to "Оглавление Корана",
+            "114 Surahs · 30 Juz · Stop Reading Sign" to "114 сур · 30 джузов · Закладка чтения",
+            "Surahs (114)" to "Суры (114)",
+            "Juz (30)" to "Джузы (30)",
+            "Stop & Marks" to "Закладки",
+            "Search Surah name or #" to "Поиск суры или номера",
+            " Ayahs · Page " to " аятов · Стр. ",
+            "No matching Surah found" to "Суры не найдены",
+            "Clear search" to "Сбросить",
+            "STOP READING SIGN · علامة التوقف" to "ЗАКЛАДКА ОСТАНОВКИ ЧТЕНИЯ",
+            "No Stop Sign saved yet (tap any verse on a page)." to "Закладка ещё не поставлена (нажмите на аят).",
+            "Resume Reading" to "Продолжить чтение",
+            "Prayer Alarm (High Priority)" to "Будильник молитвы (Высокий приоритет)",
+            "Wake Up Before Sunrise" to "Проснитесь до восхода",
+            "Fajr pre-alarm was missed · Enter stop code before sunrise" to "Будильник Фаджра пропущен · Введите код до восхода",
+            "Adhan is playing" to "Звучит Азан",
+            "Get ready to pray · Enter stop code to dismiss" to "Готовьтесь к молитве · Введите код для сброса",
+            "Holiday & Event Reminders" to "Напоминания о праздниках",
+            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "Уведомления в Фаджр и Магриб накануне события"
+        )
     )
 }
 
@@ -699,6 +2613,7 @@ class QiblaCompassView(context: Context) : View(context) {
     private var qiblaDeg: Float? = null
     private var headingDeg: Float = 0f
     private var darkMode = false
+    private var arabicLabels = false
 
     private val dialPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -722,10 +2637,11 @@ class QiblaCompassView(context: Context) : View(context) {
     private var dialShader: Shader? = null
     private var goldShader: Shader? = null
 
-    fun updateCompass(qDeg: Float?, hDeg: Float, dark: Boolean) {
+    fun updateCompass(qDeg: Float?, hDeg: Float, dark: Boolean, arMode: Boolean = false) {
         qiblaDeg = qDeg
         headingDeg = hDeg
         darkMode = dark
+        arabicLabels = arMode
         invalidate()
     }
 
@@ -833,13 +2749,18 @@ class QiblaCompassView(context: Context) : View(context) {
             }
             canvas.drawLine(160f, 26f, 160f, if (isMajor) 36f else 32f, strokePaint)
 
-            val cardinal = when (deg) {
+            val rawDir = when (deg) {
                 0 -> "N"
                 90 -> "E"
                 180 -> "S"
                 270 -> "W"
                 else -> null
             }
+            val cardinal = if (rawDir != null) {
+                if (arabicLabels) {
+                    when (rawDir) { "N" -> "ش"; "E" -> "ق"; "S" -> "ج"; else -> "غ" }
+                } else AppLocale.trCardinal(rawDir, false)
+            } else null
             if (cardinal != null) {
                 labelPaint.color = if (isNorth) Color.parseColor("#FCA5A5") else Color.WHITE
                 labelPaint.textSize = if (isNorth) 15f else 12f
