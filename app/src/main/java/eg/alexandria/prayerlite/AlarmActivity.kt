@@ -528,7 +528,7 @@ object ActiveAlarmEngine {
 
         val container = LinearLayout(uiCtx).apply {
             orientation = LinearLayout.VERTICAL
-            layoutDirection = if (isRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            layoutDirection = if (isAr) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(20), dp(24), dp(20), dp(24))
         }
@@ -578,7 +578,7 @@ object ActiveAlarmEngine {
                 })
             }
             container.addView(TextView(uiCtx).apply {
-                text = if (currentPrayerTimeStr.isNotEmpty()) currentPrayerTimeStr + " · " + placeName else placeName
+                text = if (currentPrayerTimeStr.isNotEmpty()) "⁦" + currentPrayerTimeStr + "⁩ · " + placeName else placeName
                 textSize = 16f
                 setTypeface(Typeface.DEFAULT_BOLD)
                 setTextColor(Color.parseColor("#FDE68A"))
@@ -608,6 +608,7 @@ object ActiveAlarmEngine {
                 textSize = 36f
                 setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
                 fontFeatureSettings = "tnum"
+                textDirection = View.TEXT_DIRECTION_LTR
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
                 setPadding(0, dp(2), 0, dp(8))
@@ -698,7 +699,7 @@ object ActiveAlarmEngine {
 
         val detailText = when {
             isTest -> AppLocale.tr(isAr, "Test Alarm", "منبه تجريبي") + " · " + placeName
-            currentAlarmMode == "sunrise-backup" -> AppLocale.tr(isAr, "Sunrise Backup", "منبه احتياطي للشروق") + " (" + currentPrayerTimeStr + ")"
+            currentAlarmMode == "sunrise-backup" -> AppLocale.tr(isAr, "Sunrise Backup", "منبه احتياطي للشروق") + " (⁦" + currentPrayerTimeStr + "⁩)"
             else -> AppLocale.formatMinutesBeforePrayer(currentLeadMin, prayerName, currentPrayerTimeStr, isAr)
         }
         container.addView(TextView(uiCtx).apply {
@@ -741,6 +742,7 @@ object ActiveAlarmEngine {
             typeface = Typeface.MONOSPACE
             setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
             fontFeatureSettings = "tnum"
+            textDirection = View.TEXT_DIRECTION_LTR
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(0, dp(2), 0, dp(10))
@@ -895,6 +897,7 @@ object ActiveAlarmEngine {
                 setTextColor(Color.WHITE)
                 textSize = 18f
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                textDirection = View.TEXT_DIRECTION_LTR
                 gravity = Gravity.CENTER
                 setPadding(dp(16), dp(12), dp(16), dp(12))
                 background = GradientDrawable().apply {
@@ -941,6 +944,10 @@ object ActiveAlarmEngine {
 }
 
 class AlarmActivity : Activity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLocale.wrapBaseContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 

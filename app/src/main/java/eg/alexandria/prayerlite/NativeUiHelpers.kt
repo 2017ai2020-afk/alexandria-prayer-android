@@ -188,6 +188,25 @@ object AppLocale {
             .apply()
     }
 
+    fun setLangCommit(ctx: Context, lang: String) {
+        val norm = normalizeLang(lang)
+        activeLang = norm
+        ctx.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putString(PREF_KEY, norm)
+            .commit()
+    }
+
+    fun wrapBaseContext(base: Context): Context {
+        val lang = getLang(base)
+        activeLang = lang
+        val loc = localeFor(lang)
+        Locale.setDefault(loc)
+        val config = android.content.res.Configuration(base.resources.configuration)
+        config.setLocale(loc)
+        return base.createConfigurationContext(config)
+    }
+
     fun tr(ar: Boolean, enStr: String, arStr: String): String {
         val lang = if (ar && activeLang == "en") "ar" else activeLang
         if (lang == "ar") return arStr
@@ -404,8 +423,33 @@ object AppLocale {
         else -> "$displayPrayer · Time for Prayer"
     }
 
+    fun formatNextBefore(displayPrayer: String, leadMin: Int, ar: Boolean): String = when (if (ar) "ar" else activeLang) {
+        "ar" -> "التالي · ⁦$leadMin⁩ د قبل $displayPrayer"
+        "id" -> "Berikut · $leadMin mnt sebelum $displayPrayer"
+        "ms" -> "Seterusnya · $leadMin min sebelum $displayPrayer"
+        "tr" -> "Sonraki · $displayPrayer vaktine $leadMin dk"
+        "ur" -> "اگلا · $displayPrayer سے ⁦$leadMin⁩ منٹ پہلے"
+        "fr" -> "Prochain · $leadMin min avant $displayPrayer"
+        "ru" -> "След. · за $leadMin мин до $displayPrayer"
+        else -> "Next · $leadMin min before $displayPrayer"
+    }
+
+    fun formatPrayerIn(displayPrayer: String, durationStr: String, ar: Boolean): String {
+        val iso = "⁦$durationStr⁩"
+        return when (if (ar) "ar" else activeLang) {
+            "ar" -> "$displayPrayer بعد $iso"
+            "id" -> "$displayPrayer dalam $iso"
+            "ms" -> "$displayPrayer dalam $iso"
+            "tr" -> "$displayPrayer vaktine $iso"
+            "ur" -> "$displayPrayer میں $iso"
+            "fr" -> "$displayPrayer dans $iso"
+            "ru" -> "$displayPrayer через $iso"
+            else -> "$displayPrayer in $iso"
+        }
+    }
+
     fun formatMinutesBeforePrayer(leadMin: Int, prayerName: String, prayerTimeStr: String, ar: Boolean): String {
-        val timePart = if (prayerTimeStr.isNotEmpty()) " ($prayerTimeStr)" else ""
+        val timePart = if (prayerTimeStr.isNotEmpty()) " (⁦$prayerTimeStr⁩)" else ""
         return when (if (ar) "ar" else activeLang) {
             "ar" -> "باقي $leadMin دقيقة على $prayerName$timePart"
             "id" -> "$leadMin menit sebelum $prayerName$timePart"
@@ -659,7 +703,8 @@ object AppLocale {
 
     fun trPrayerAlt(pid: String, isFri: Boolean, ar: Boolean): String {
         val lang = if (ar && activeLang == "en") "ar" else activeLang
-        if (lang == "ar" || lang == "ur") {
+        if (lang == "ar") return ""
+        if (lang == "ur") {
             return if (isFri && pid == "Dhuhr") "Al-Jumu'ah" else pid
         }
         return when (pid) {
@@ -794,29 +839,52 @@ object AppLocale {
                 "EG" -> "مصر"; "SA" -> "السعودية"; "AE" -> "الإمارات"; "TR" -> "تركيا"
                 "GB" -> "المملكة المتحدة"; "US" -> "الولايات المتحدة"; "FR" -> "فرنسا"; "JP" -> "اليابان"
                 "KW" -> "الكويت"; "QA" -> "قطر"; "BH" -> "البحرين"; "OM" -> "عُمان"
-                "JO" -> "الأردن"; "MA" -> "المغرب"; "DZ" -> "الجزائر"; "TN" -> "تونس"
-                "PK" -> "باكستان"; "ID" -> "إندونيسيا"; "MY" -> "ماليزيا"
+                "JO" -> "الأردن"; "LB" -> "لبنان"; "MA" -> "المغرب"; "DZ" -> "الجزائر"; "TN" -> "تونس"
+                "IQ" -> "العراق"; "PS" -> "فلسطين"; "SD" -> "السودان"; "LY" -> "ليبيا"
+                "PK" -> "باكستان"; "ID" -> "إندونيسيا"; "MY" -> "ماليزيا"; "IN" -> "الهند"; "BD" -> "بنغلاديش"
+                "CA" -> "كندا"; "DE" -> "ألمانيا"; "ES" -> "إسبانيا"; "IT" -> "إيطاليا"; "NL" -> "هولندا"
+                "AU" -> "أستراليا"; "CN" -> "الصين"; "KR" -> "كوريا الجنوبية"; "BR" -> "البرازيل"
                 else -> enFallback
             }
         }
         return when (lang) {
             "id" -> when (up) {
-                "EG" -> "Mesir"; "SA" -> "Arab Saudi"; "AE" -> "UEA"; "TR" -> "Turki"; "GB" -> "Inggris"; "US" -> "AS"; "FR" -> "Prancis"; "JP" -> "Jepang"; else -> enFallback
+                "EG" -> "Mesir"; "SA" -> "Arab Saudi"; "AE" -> "UEA"; "TR" -> "Turki"; "PK" -> "Pakistan"
+                "ID" -> "Indonesia"; "MY" -> "Malaysia"; "IN" -> "India"; "GB" -> "Inggris"
+                "US" -> "Amerika Serikat"; "FR" -> "Prancis"; "DE" -> "Jerman"; "AU" -> "Australia"; "JP" -> "Jepang"
+                else -> enFallback
             }
             "ms" -> when (up) {
-                "EG" -> "Mesir"; "SA" -> "Arab Saudi"; "AE" -> "UAE"; "TR" -> "Turki"; "GB" -> "UK"; "US" -> "AS"; "FR" -> "Perancis"; "JP" -> "Jepun"; else -> enFallback
+                "EG" -> "Mesir"; "SA" -> "Arab Saudi"; "AE" -> "UAE"; "TR" -> "Turki"; "PK" -> "Pakistan"
+                "ID" -> "Indonesia"; "MY" -> "Malaysia"; "IN" -> "India"; "GB" -> "United Kingdom"
+                "US" -> "Amerika Syarikat"; "FR" -> "Perancis"; "DE" -> "Jerman"; "AU" -> "Australia"; "JP" -> "Jepun"
+                else -> enFallback
             }
             "tr" -> when (up) {
-                "EG" -> "Mısır"; "SA" -> "Suudi Arabistan"; "AE" -> "BAE"; "TR" -> "Türkiye"; "GB" -> "Birleşik Krallık"; "US" -> "ABD"; "FR" -> "Fransa"; "JP" -> "Japonya"; else -> enFallback
+                "EG" -> "Mısır"; "SA" -> "Suudi Arabistan"; "AE" -> "BAE"; "KW" -> "Kuveyt"; "QA" -> "Katar"
+                "JO" -> "Ürdün"; "MA" -> "Fas"; "TR" -> "Türkiye"; "PK" -> "Pakistan"
+                "ID" -> "Endonezya"; "MY" -> "Malezya"; "GB" -> "Birleşik Krallık"
+                "US" -> "ABD"; "FR" -> "Fransa"; "DE" -> "Almanya"; "JP" -> "Japonya"
+                else -> enFallback
             }
             "ur" -> when (up) {
-                "EG" -> "مصر"; "SA" -> "سعودی عرب"; "AE" -> "متحدہ عرب امارات"; "TR" -> "ترکی"; "GB" -> "برطانیہ"; "US" -> "امریکہ"; "FR" -> "فرانس"; "JP" -> "جاپان"; else -> enFallback
+                "EG" -> "مصر"; "SA" -> "سعودی عرب"; "AE" -> "متحدہ عرب امارات"; "KW" -> "کویت"; "QA" -> "قطر"
+                "TR" -> "ترکی"; "PK" -> "پاکستان"; "ID" -> "انڈونیشیا"; "MY" -> "ملائیشیا"
+                "IN" -> "بھارت"; "BD" -> "بنگلہ دیش"; "GB" -> "برطانیہ"; "US" -> "امریکہ"; "FR" -> "فرانس"; "JP" -> "جاپان"
+                else -> enFallback
             }
             "fr" -> when (up) {
-                "EG" -> "Égypte"; "SA" -> "Arabie saoudite"; "AE" -> "Émirats arabes unis"; "TR" -> "Turquie"; "GB" -> "Royaume-Uni"; "US" -> "États-Unis"; "FR" -> "France"; "JP" -> "Japon"; else -> enFallback
+                "EG" -> "Égypte"; "SA" -> "Arabie saoudite"; "AE" -> "Émirats arabes unis"
+                "KW" -> "Koweït"; "QA" -> "Qatar"; "MA" -> "Maroc"; "DZ" -> "Algérie"; "TN" -> "Tunisie"
+                "TR" -> "Turquie"; "PK" -> "Pakistan"; "ID" -> "Indonésie"; "MY" -> "Malaisie"
+                "GB" -> "Royaume-Uni"; "US" -> "États-Unis"; "CA" -> "Canada"; "FR" -> "France"; "DE" -> "Allemagne"; "JP" -> "Japon"
+                else -> enFallback
             }
             "ru" -> when (up) {
-                "EG" -> "Египет"; "SA" -> "Саудовская Аравия"; "AE" -> "ОАЭ"; "TR" -> "Турция"; "GB" -> "Великобритания"; "US" -> "США"; "FR" -> "Франция"; "JP" -> "Япония"; else -> enFallback
+                "EG" -> "Египет"; "SA" -> "Саудовская Аравия"; "AE" -> "ОАЭ"; "KW" -> "Кувейт"; "QA" -> "Катар"
+                "TR" -> "Турция"; "PK" -> "Пакистан"; "ID" -> "Индонезия"; "MY" -> "Малайзия"; "IN" -> "Индия"
+                "GB" -> "Великобритания"; "US" -> "США"; "FR" -> "Франция"; "DE" -> "Германия"; "JP" -> "Япония"
+                else -> enFallback
             }
             else -> enFallback
         }
@@ -988,6 +1056,11 @@ object AppLocale {
         return when (lang) {
             "id" -> when (name) {
                 "New Year's Day" -> "Tahun Baru Masehi"
+                "Good Friday" -> "Wafat Yesus Kristus"
+                "Easter Monday" -> "Senin Paskah"
+                "Christmas Day" -> "Hari Raya Natal"
+                "Independence Day" -> "Hari Kemerdekaan"
+                "Labor Day", "Labour Day" -> "Hari Buruh"
                 "Islamic New Year (1 Muharram)" -> "Tahun Baru Islam (1 Muharram)"
                 "Day of Ashura (10 Muharram)" -> "Hari Asyura (10 Muharram)"
                 "Mawlid al-Nabi" -> "Maulid Nabi Muhammad"
@@ -1002,6 +1075,7 @@ object AppLocale {
                 "Islamic Observance" -> "Peringatan Islam"
                 "Ramadan Festival" -> "Perayaan Ramadan"
                 "Religious Festival" -> "Hari Raya Keagamaan"
+                "National Observance" -> "Peringatan Nasional"
                 "Official Holiday" -> "Hari Libur Resmi"
                 "National Holiday" -> "Hari Libur Nasional"
                 "Public Holiday" -> "Hari Libur Umum"
@@ -1011,6 +1085,11 @@ object AppLocale {
             }
             "ms" -> when (name) {
                 "New Year's Day" -> "Hari Tahun Baru"
+                "Good Friday" -> "Jumaat Agung"
+                "Easter Monday" -> "Isnin Paskah"
+                "Christmas Day" -> "Hari Krismas"
+                "Independence Day" -> "Hari Kebangsaan"
+                "Labor Day", "Labour Day" -> "Hari Pekerja"
                 "Islamic New Year (1 Muharram)" -> "Awal Muharam (1 Muharam)"
                 "Day of Ashura (10 Muharram)" -> "Hari Asyura (10 Muharam)"
                 "Mawlid al-Nabi" -> "Maulidur Rasul"
@@ -1025,6 +1104,7 @@ object AppLocale {
                 "Islamic Observance" -> "Cerapan & Hari Islam"
                 "Ramadan Festival" -> "Perayaan Ramadan"
                 "Religious Festival" -> "Perayaan Agama"
+                "National Observance" -> "Sambutan Kebangsaan"
                 "Official Holiday" -> "Cuti Rasmi"
                 "National Holiday" -> "Hari Kebangsaan"
                 "Public Holiday" -> "Cuti Umum"
@@ -1034,6 +1114,12 @@ object AppLocale {
             }
             "tr" -> when (name) {
                 "New Year's Day" -> "Yılbaşı"
+                "Good Friday" -> "Kutsal Cuma"
+                "Easter Monday" -> "Paskalya Pazartesisi"
+                "Christmas Day" -> "Noel"
+                "Independence Day" -> "Bağımsızlık Günü"
+                "Labor Day" -> "Emek ve Dayanışma Günü"
+                "Labour Day" -> "İşçi Bayramı"
                 "Islamic New Year (1 Muharram)" -> "Hicri Yılbaşı (1 Muharrem)"
                 "Day of Ashura (10 Muharram)" -> "Aşure Günü (10 Muharrem)"
                 "Mawlid al-Nabi" -> "Mevlid Kandili"
@@ -1048,6 +1134,7 @@ object AppLocale {
                 "Islamic Observance" -> "İslami Gözlem"
                 "Ramadan Festival" -> "Ramazan Etkinliği"
                 "Religious Festival" -> "Dinî Bayram"
+                "National Observance" -> "Millî Anma Günü"
                 "Official Holiday" -> "Resmî Tatil"
                 "National Holiday" -> "Millî Bayram"
                 "Public Holiday" -> "Resmî Tatil"
@@ -1057,6 +1144,11 @@ object AppLocale {
             }
             "ur" -> when (name) {
                 "New Year's Day" -> "نئے سال کا دن"
+                "Good Friday" -> "گڈ فرائیڈے"
+                "Easter Monday" -> "ایسٹر پیر"
+                "Christmas Day" -> "کرسمس"
+                "Independence Day" -> "یومِ آزادی"
+                "Labor Day", "Labour Day" -> "یومِ مزدور"
                 "Islamic New Year (1 Muharram)" -> "نیا اسلامی سال (١ محرم)"
                 "Day of Ashura (10 Muharram)" -> "یومِ عاشورہ (١٠ محرم)"
                 "Mawlid al-Nabi" -> "عید میلاد النبی ﷺ"
@@ -1071,6 +1163,7 @@ object AppLocale {
                 "Islamic Observance" -> "اسلامی دن / رویتِ ہلال"
                 "Ramadan Festival" -> "رمضان کی مناسبت"
                 "Religious Festival" -> "مذہبی تہوار"
+                "National Observance" -> "قومی دن"
                 "Official Holiday" -> "سرکاری تعطیل"
                 "National Holiday" -> "قومی تعطیل"
                 "Public Holiday" -> "عام تعطیل"
@@ -1080,6 +1173,13 @@ object AppLocale {
             }
             "fr" -> when (name) {
                 "New Year's Day" -> "Jour de l'An"
+                "Good Friday" -> "Vendredi saint"
+                "Easter Monday" -> "Lundi de Pâques"
+                "Christmas Day" -> "Noël"
+                "Boxing Day" -> "Lendemain de Noël"
+                "Independence Day" -> "Fête de l’Indépendance"
+                "Labor Day", "Labour Day" -> "Fête du Travail"
+                "Thanksgiving Day" -> "Action de grâce"
                 "Islamic New Year (1 Muharram)" -> "Nouvel An hégirien (1 Muharram)"
                 "Day of Ashura (10 Muharram)" -> "Achoura (10 Muharram)"
                 "Mawlid al-Nabi" -> "Mawlid al-Nabi"
@@ -1094,6 +1194,7 @@ object AppLocale {
                 "Islamic Observance" -> "Observation islamique"
                 "Ramadan Festival" -> "Fête du Ramadan"
                 "Religious Festival" -> "Fête religieuse"
+                "National Observance" -> "Commémoration nationale"
                 "Official Holiday" -> "Jour férié officiel"
                 "National Holiday" -> "Fête nationale"
                 "Public Holiday" -> "Jour férié"
@@ -1103,6 +1204,11 @@ object AppLocale {
             }
             "ru" -> when (name) {
                 "New Year's Day" -> "Новый год"
+                "Good Friday" -> "Страстная пятница"
+                "Easter Monday" -> "Пасхальный понедельник"
+                "Christmas Day" -> "Рождество"
+                "Independence Day" -> "День независимости"
+                "Labor Day", "Labour Day" -> "День труда"
                 "Islamic New Year (1 Muharram)" -> "Исламский Новый год (1 Мухаррам)"
                 "Day of Ashura (10 Muharram)" -> "День Ашура (10 Мухаррам)"
                 "Mawlid al-Nabi" -> "Мавлид ан-Наби"
@@ -1117,6 +1223,7 @@ object AppLocale {
                 "Islamic Observance" -> "Исламская дата / Хиджра"
                 "Ramadan Festival" -> "Праздник Рамадана"
                 "Religious Festival" -> "Религиозный праздник"
+                "National Observance" -> "Памятная дата"
                 "Official Holiday" -> "Официальный выходной"
                 "National Holiday" -> "Национальный праздник"
                 "Public Holiday" -> "Государственный праздник"
@@ -1126,6 +1233,16 @@ object AppLocale {
             }
             else -> name
         }
+    }
+
+    fun trHolidaySubtitle(name: String, localName: String, ar: Boolean): String {
+        val lang = if (ar && activeLang == "en") "ar" else activeLang
+        if (lang == "en") return localName
+        if (lang == "ar") {
+            val hasArabic = localName.any { it in '\u0600'..'\u06FF' }
+            return if (hasArabic) "" else name
+        }
+        return if (localName.isNotEmpty() && localName != name) localName else ""
     }
 
     fun compactAmPm(isPm: Boolean, ar: Boolean): String = when (if (ar) "ar" else activeLang) {
@@ -1145,7 +1262,7 @@ object AppLocale {
         val m = p.getOrNull(1)?.toIntOrNull() ?: return t24
         val period = compactAmPm(h >= 12, ar)
         val h12 = if (h % 12 == 0) 12 else h % 12
-        return String.format(Locale.US, "%d:%02d %s", h12, m, period)
+        return "⁦" + String.format(Locale.US, "%d:%02d %s", h12, m, period) + "⁩"
     }
 
     private val LANG_MAP: Map<String, Map<String, String>> = mapOf(
@@ -1245,7 +1362,6 @@ object AppLocale {
             "Clear" to "Hapus",
             "Stop Alarm" to "Hentikan Alarm",
             "Test" to "Uji",
-            "Test Alarm" to "Alarm Uji",
             "Qibla Compass" to "Kompas Kiblat",
             "Offline Qibla GPS" to "GPS Kiblat Offline",
             "GPS locks your Qibla angle once and turns off immediately with zero mobile data." to "GPS mengunci arah Kiblat sekali lalu mati tanpa kuota data.",
@@ -1361,7 +1477,14 @@ object AppLocale {
             "Display Over Apps" to "Tampil di Atas Aplikasi",
             "Full-Screen Alarms" to "Alarm Layar Penuh",
             "Exact Alarms" to "Alarm Tepat Waktu",
-            "Unrestricted Battery" to "Baterai Tanpa Batasan"
+            "Unrestricted Battery" to "Baterai Tanpa Batasan",
+            "Synced: " to "Disinkronkan: ",
+            "Not synced" to "Belum disinkronkan",
+            "Verified week data" to "Data mingguan terverifikasi",
+            "Offline math backup" to "Perhitungan lokal offline",
+            "Updating..." to "Memperbarui...",
+            "Page" to "Hal.",
+            "Ayah" to "Ayat"
         ),
         "ms" to mapOf(
             "Prayer Times" to "Waktu Solat",
@@ -1574,7 +1697,14 @@ object AppLocale {
             "Display Over Apps" to "Papar Atas Aplikasi",
             "Full-Screen Alarms" to "Penggera Skrin Penuh",
             "Exact Alarms" to "Penggera Tepat",
-            "Unrestricted Battery" to "Bateri Tanpa Sekatan"
+            "Unrestricted Battery" to "Bateri Tanpa Sekatan",
+            "Synced: " to "Diselaraskan: ",
+            "Not synced" to "Belum diselaraskan",
+            "Verified week data" to "Data mingguan disahkan",
+            "Offline math backup" to "Sandaran kiraan luar talian",
+            "Updating..." to "Mengemas kini...",
+            "Page" to "Hal.",
+            "Ayah" to "Ayat"
         ),
         "tr" to mapOf(
             "Prayer Times" to "Namaz Vakitleri",
@@ -1787,7 +1917,14 @@ object AppLocale {
             "Display Over Apps" to "Diğer Uygulamaların Üstünde",
             "Full-Screen Alarms" to "Tam Ekran Alarmlar",
             "Exact Alarms" to "Tam Zamanlı Alarmlar",
-            "Unrestricted Battery" to "Kısıtlamasız Pil"
+            "Unrestricted Battery" to "Kısıtlamasız Pil",
+            "Synced: " to "Eşitlendi: ",
+            "Not synced" to "Eşitlenmedi",
+            "Verified week data" to "Doğrulanmış haftalık veri",
+            "Offline math backup" to "Çevrimdışı hesap yedeği",
+            "Updating..." to "Güncelleniyor...",
+            "Page" to "Sayfa",
+            "Ayah" to "Ayet"
         ),
         "ur" to mapOf(
             "Prayer Times" to "اوقاتِ نماز",
@@ -2000,7 +2137,14 @@ object AppLocale {
             "Display Over Apps" to "ایپس کے اوپر دکھائیں",
             "Full-Screen Alarms" to "فل اسکرین الارم",
             "Exact Alarms" to "درست وقت کے الارم",
-            "Unrestricted Battery" to "بغیر پابندی بیٹری"
+            "Unrestricted Battery" to "بغیر پابندی بیٹری",
+            "Synced: " to "آخری اپ ڈیٹ: ",
+            "Not synced" to "اپ ڈیٹ نہیں ہوا",
+            "Verified week data" to "تصدیق شدہ ہفتہ وار جدول",
+            "Offline math backup" to "آف لائن فلکی حساب",
+            "Updating..." to "اپ ڈیٹ ہو رہا ہے...",
+            "Page" to "صفحہ",
+            "Ayah" to "آیت"
         ),
         "fr" to mapOf(
             "Prayer Times" to "Heures de Prière",
@@ -2213,7 +2357,14 @@ object AppLocale {
             "Display Over Apps" to "Superposition sur applis",
             "Full-Screen Alarms" to "Alarmes plein écran",
             "Exact Alarms" to "Alarmes exactes",
-            "Unrestricted Battery" to "Batterie illimitée"
+            "Unrestricted Battery" to "Batterie illimitée",
+            "Synced: " to "Synchro : ",
+            "Not synced" to "Non synchronisé",
+            "Verified week data" to "Données vérifiées",
+            "Offline math backup" to "Calcul astronomique hors ligne",
+            "Updating..." to "Mise à jour...",
+            "Page" to "Page",
+            "Ayah" to "Verset"
         ),
         "ru" to mapOf(
             "Prayer Times" to "Время молитв",
@@ -2426,7 +2577,14 @@ object AppLocale {
             "Display Over Apps" to "Поверх других окон",
             "Full-Screen Alarms" to "На весь экран",
             "Exact Alarms" to "Точные будильники",
-            "Unrestricted Battery" to "Батарея без ограничений"
+            "Unrestricted Battery" to "Батарея без ограничений",
+            "Synced: " to "Синхр.: ",
+            "Not synced" to "Не синхронизировано",
+            "Verified week data" to "Проверенное расписание",
+            "Offline math backup" to "Офлайн расчёт",
+            "Updating..." to "Обновление...",
+            "Page" to "Стр.",
+            "Ayah" to "Аят"
         )
     )
 }
@@ -2851,6 +3009,14 @@ class VectorIconView(
                 p.moveTo(5f, 12.5f); p.lineTo(9.8f, 17.2f); p.lineTo(19f, 7.2f)
                 canvas.drawPath(p, strokePaint)
             }
+            "pen" -> {
+                p.moveTo(9f, 11f); p.lineTo(14.5f, 5.5f); p.lineTo(18.5f, 9.5f); p.lineTo(13f, 15f); p.close()
+                canvas.drawPath(p, strokePaint)
+                p.reset()
+                p.moveTo(9f, 11f); p.lineTo(5f, 15f); p.lineTo(4f, 19f); p.lineTo(8f, 18f); p.lineTo(12f, 14f)
+                canvas.drawPath(p, strokePaint)
+                canvas.drawLine(3f, 21f, 13f, 21f, strokePaint)
+            }
             else -> {
                 canvas.drawCircle(12f, 12f, 7f, strokePaint)
             }
@@ -2950,7 +3116,9 @@ class PillSwitchView(context: Context) : View(context) {
         val thumbR = (h - pad * 2f) / 2f
         val startX = pad + thumbR
         val endX = w - pad - thumbR
-        val cx = startX + (endX - startX) * thumbPos
+        val isRtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val effPos = if (isRtl) 1f - thumbPos else thumbPos
+        val cx = startX + (endX - startX) * effPos
         val cy = h / 2f
 
         canvas.drawCircle(cx, cy + dpf(context, 1f), thumbR, shadowPaint)

@@ -52,6 +52,7 @@ object AlexandriaSchedule {
     private const val KEY_HIJRI = "hijri"
     private const val KEY_METHOD = "method_name"
     private const val KEY_LAST_SYNC_MS = "last_sync_ms"
+    private const val KEY_IS_OFFLINE_MATH = "is_offline_math"
 
     private data class CityCoord(
         val keywords: List<String>,
@@ -112,6 +113,14 @@ object AlexandriaSchedule {
     fun savedHijri(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_HIJRI, "") ?: ""
+
+    fun lastSyncMs(context: Context): Long =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_LAST_SYNC_MS, 0L)
+
+    fun savedIsOfflineMath(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_IS_OFFLINE_MATH, false)
 
     fun loadWeekRows(context: Context): List<JSONObject> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -312,6 +321,7 @@ object AlexandriaSchedule {
             .putString(KEY_HIJRI, todayHijri)
             .putString(KEY_METHOD, methodName)
             .putLong(KEY_LAST_SYNC_MS, internetNowMs)
+            .putBoolean(KEY_IS_OFFLINE_MATH, false)
             .putInt(KEY_MODEL_VER, CURRENT_MODEL_VER)
             .apply()
         return true
@@ -393,6 +403,7 @@ object AlexandriaSchedule {
             .putString(KEY_HIJRI, hijriStr)
             .putString(KEY_METHOD, method)
             .putLong(KEY_LAST_SYNC_MS, internetNowMs)
+            .putBoolean(KEY_IS_OFFLINE_MATH, true)
             .putInt(KEY_MODEL_VER, CURRENT_MODEL_VER)
             .apply()
     }
