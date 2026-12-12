@@ -30,6 +30,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -75,6 +76,7 @@ class MainActivity : Activity(), SensorEventListener {
     private var activeSection = "schedule" // schedule | alarm | quran | qibla | calendar | holidaysList
     private var scheduleSubView = "today" // today | week
     private var activeBottomSheet: Dialog? = null
+    private var lastPermSig = ""
 
     private fun isAr(): Boolean = appLang == "ar"
     private fun isRtl(): Boolean = AppLocale.isRtlLang(appLang)
@@ -82,12 +84,12 @@ class MainActivity : Activity(), SensorEventListener {
 
     private fun switchLanguage(newLang: String) {
         val norm = AppLocale.normalizeLang(newLang)
-        if (appLang == norm) return
         appLang = norm
         AppLocale.setLang(this, norm)
         activeBottomSheet?.dismiss()
         activeBottomSheet = null
-        rebuildAllUi()
+        AppLocale.skipNextSplash = true
+        recreate()
     }
 
     private var pendingRingtoneSlot = "pre-prayer"
@@ -208,19 +210,29 @@ class MainActivity : Activity(), SensorEventListener {
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
 
-        val splash = buildStartupSplashView()
-        splashOverlay = splash
-        rootFrame.addView(splash, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        ))
+        val skipSplash = savedInstanceState != null || AppLocale.skipNextSplash
+        AppLocale.skipNextSplash = false
+        if (!skipSplash) {
+            val splash = buildStartupSplashView()
+            splashOverlay = splash
+            rootFrame.addView(splash, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+            splashShowing = true
+        } else {
+            splashOverlay = null
+            splashShowing = false
+        }
 
         setContentView(rootFrame)
         rebuildAllUi()
 
-        mainHandler.postDelayed({
-            dismissStartupSplash()
-        }, 3000L)
+        if (!skipSplash) {
+            mainHandler.postDelayed({
+                dismissStartupSplash()
+            }, 3000L)
+        }
 
         thread(start = true) {
             runCatching {
@@ -402,6 +414,14 @@ class MainActivity : Activity(), SensorEventListener {
 
     override fun onResume() {
         super.onResume()
+        val curSig = permissionSignature()
+        if (lastPermSig.isNotEmpty() && curSig != lastPermSig) {
+            lastPermSig = curSig
+            AlarmScheduler.scheduleNext(this)
+            rebuildSectionBody()
+        } else {
+            lastPermSig = curSig
+        }
         mainHandler.removeCallbacks(tickRunnable)
         mainHandler.post(tickRunnable)
         if (qiblaCompassWanted) startCompassSensors()
@@ -507,45 +527,6 @@ class MainActivity : Activity(), SensorEventListener {
             setPadding(dp(this@MainActivity, 4), 0, dp(this@MainActivity, 4), dp(this@MainActivity, 10))
         })
 
-        // Quick Language Switch Grid (8 Languages · 4x2)
-        val langBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 10), dp(this@MainActivity, 12), dp(this@MainActivity, 10))
-            background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
-        }
-        langBox.addView(makeLabel(this, AppLocale.tr(ar, "Language", "اللغة"), 15.5f, pal.text, bold = true).apply {
-            setPadding(0, 0, 0, dp(this@MainActivity, 8))
-        })
-        for ((rIdx, chunk) in AppLocale.SUPPORTED_LANGS.chunked(4).withIndex()) {
-            val gRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutDirection = View.LAYOUT_DIRECTION_LTR
-            }
-            chunk.forEachIndexed { cIdx, (lCode, lName) ->
-                val lAct = (appLang == lCode)
-                gRow.addView(TextView(this).apply {
-                    text = lName
-                    textSize = 11.5f
-                    gravity = Gravity.CENTER
-                    setSingleLine(true)
-                    ellipsize = TextUtils.TruncateAt.END
-                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    setTextColor(if (lAct) Color.WHITE else pal.text)
-                    setPadding(dp(this@MainActivity, 2), 0, dp(this@MainActivity, 2), 0)
-                    background = roundBox(this@MainActivity, if (lAct) pal.teal else pal.card, 9, if (lAct) pal.teal else pal.border, 1)
-                    setOnClickListener { switchLanguage(lCode) }
-                }, LinearLayout.LayoutParams(0, dp(this@MainActivity, 36), 1f).apply {
-                    if (cIdx < 3) rightMargin = dp(this@MainActivity, 5)
-                })
-            }
-            langBox.addView(gRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                if (rIdx == 0) bottomMargin = dp(this@MainActivity, 5)
-            })
-        }
-        sheet.addView(langBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(this@MainActivity, 8)
-        })
-
         fun addSheetOption(iconName: String, title: String, subtitle: String, onClick: () -> Unit) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -570,7 +551,10 @@ class MainActivity : Activity(), SensorEventListener {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             col.addView(makeLabel(this, title, 16f, pal.text, bold = true))
-            col.addView(makeLabel(this, subtitle, 15f, pal.mutedText))
+            col.addView(makeLabel(this, subtitle, 15f, pal.mutedText).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
             row.addView(col)
             row.addView(VectorIconView(this, if (rtl) "chevron_left" else "chevron_right", pal.mutedText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 18), dp(this@MainActivity, 18)))
             sheet.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -587,12 +571,188 @@ class MainActivity : Activity(), SensorEventListener {
         addSheetOption("refresh", AppLocale.tr(ar, "Sync Clock", "مزامنة الساعة"), AppLocale.tr(ar, "Update exact internet time", "تحديث التوقيت الذري عبر الإنترنت")) {
             syncTimeManually()
         }
+        addSheetOption(
+            "globe",
+            AppLocale.tr(ar, "Language / اللغة", "اللغة / Language"),
+            AppLocale.nativeLabelFor(appLang) + " · " + AppLocale.tr(ar, "Choose Language", "اختيار اللغة")
+        ) {
+            openLanguageSelectionDialog()
+        }
 
         dialog.setContentView(sheet)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setGravity(Gravity.BOTTOM)
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        activeBottomSheet = dialog
+        dialog.show()
+    }
+
+    private fun openLanguageSelectionDialog() {
+        activeBottomSheet?.dismiss()
+        val pal = appPalette(darkMode)
+        val ar = isAr()
+        val rtl = isRtl()
+        var draftLang = appLang
+
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val modal = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = if (rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(this@MainActivity, 16), dp(this@MainActivity, 16), dp(this@MainActivity, 16), dp(this@MainActivity, 16))
+            background = roundBox(this@MainActivity, pal.card, 18, pal.border, 1)
+        }
+
+        // Header: Globe badge + Choose Language + Restart Hint + Close X
+        val hdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(this@MainActivity, 10))
+        }
+        val globeBadge = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = roundBox(this@MainActivity, pal.tealSoft, 11, pal.tealBorder, 1)
+            addView(VectorIconView(this@MainActivity, "globe", pal.tealText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 19), dp(this@MainActivity, 19)))
+        }
+        hdr.addView(globeBadge, LinearLayout.LayoutParams(dp(this@MainActivity, 38), dp(this@MainActivity, 38)).apply {
+            marginEnd = dp(this@MainActivity, 10)
+        })
+        val hdrTextCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(this@MainActivity, 8)
+            }
+        }
+        hdrTextCol.addView(makeLabel(this, AppLocale.tr(ar, "Choose Language", "اختيار اللغة"), 17.5f, pal.text, bold = true))
+        hdrTextCol.addView(makeLabel(this, AppLocale.tr(ar, "The app will restart in the selected language", "سيعاد تشغيل التطبيق باللغة المحددة"), 12.5f, pal.mutedText))
+        hdr.addView(hdrTextCol)
+        val xBtn = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = roundBox(this@MainActivity, pal.cardAlt, 10, pal.border, 1)
+            setOnClickListener { dialog.dismiss() }
+            addView(VectorIconView(this@MainActivity, "close", pal.mutedText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 15), dp(this@MainActivity, 15)))
+        }
+        hdr.addView(xBtn, LinearLayout.LayoutParams(dp(this@MainActivity, 34), dp(this@MainActivity, 34)))
+        modal.addView(hdr)
+        modal.addView(dividerLine(this, pal.borderLight, 0, 12))
+
+        val gridHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val gridScroll = ScrollView(this).apply {
+            addView(gridHost)
+        }
+
+        fun renderLangGrid() {
+            gridHost.removeAllViews()
+            for ((rIdx, pair) in AppLocale.SUPPORTED_LANGS.chunked(2).withIndex()) {
+                val gRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                }
+                pair.forEachIndexed { cIdx, (lCode, lNative) ->
+                    val isSel = (draftLang == lCode)
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(this@MainActivity, 11), dp(this@MainActivity, 10), dp(this@MainActivity, 11), dp(this@MainActivity, 10))
+                        background = roundBox(
+                            this@MainActivity,
+                            if (isSel) pal.tealSoft else pal.cardAlt,
+                            12,
+                            if (isSel) pal.teal else pal.border,
+                            if (isSel) 2 else 1
+                        )
+                        setOnClickListener {
+                            draftLang = lCode
+                            renderLangGrid()
+                        }
+                    }
+                    val txtCol = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            marginEnd = dp(this@MainActivity, 8)
+                        }
+                    }
+                    txtCol.addView(makeLabel(this, lNative, 15.5f, if (isSel) pal.tealHeading else pal.text, bold = true).apply {
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    txtCol.addView(makeLabel(this, AppLocale.SUPPORTED_LANG_SUBTITLES[lCode] ?: lNative, 12f, pal.mutedText).apply {
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    card.addView(txtCol)
+
+                    val chkCircle = LinearLayout(this).apply {
+                        gravity = Gravity.CENTER
+                        background = circleBox(
+                            this@MainActivity,
+                            if (isSel) pal.teal else pal.card,
+                            if (isSel) pal.teal else pal.border,
+                            1
+                        )
+                        if (isSel) {
+                            addView(VectorIconView(this@MainActivity, "check", Color.WHITE, 2.4f), LinearLayout.LayoutParams(dp(this@MainActivity, 12), dp(this@MainActivity, 12)))
+                        }
+                    }
+                    card.addView(chkCircle, LinearLayout.LayoutParams(dp(this@MainActivity, 22), dp(this@MainActivity, 22)))
+
+                    gRow.addView(card, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (cIdx == 0) marginEnd = dp(this@MainActivity, 8)
+                    })
+                }
+                gridHost.addView(gRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    if (rIdx < 3) bottomMargin = dp(this@MainActivity, 8)
+                })
+            }
+        }
+        renderLangGrid()
+        modal.addView(gridScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        modal.addView(dividerLine(this, pal.borderLight, 12, 12))
+
+        // Footer: Close + Apply buttons
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        }
+        val closeBtn = makeLabel(this, AppLocale.tr(ar, "Close", "إغلاق"), 15f, pal.text, bold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(this@MainActivity, 16), 0, dp(this@MainActivity, 16), 0)
+            background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
+            setOnClickListener { dialog.dismiss() }
+        }
+        footer.addView(closeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 44)).apply {
+            marginEnd = dp(this@MainActivity, 8)
+        })
+
+        val applyBtn = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(this@MainActivity, 20), 0, dp(this@MainActivity, 20), 0)
+            background = roundBox(this@MainActivity, pal.teal, 12)
+            setOnClickListener {
+                dialog.dismiss()
+                if (draftLang != appLang) {
+                    switchLanguage(draftLang)
+                }
+            }
+            addView(VectorIconView(this@MainActivity, "check", Color.WHITE, 2.3f), LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply {
+                marginEnd = dp(this@MainActivity, 6)
+            })
+            addView(makeLabel(this@MainActivity, AppLocale.tr(ar, "Apply", "تطبيق"), 16f, Color.WHITE, bold = true))
+        }
+        footer.addView(applyBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 44)))
+        modal.addView(footer)
+
+        dialog.setContentView(modal)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.CENTER)
+            val w = (resources.displayMetrics.widthPixels * 0.94f).toInt()
+            setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         activeBottomSheet = dialog
         dialog.show()
@@ -855,6 +1015,7 @@ class MainActivity : Activity(), SensorEventListener {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 14))
         }
+        addPermissionBannerIfNeeded(wrap, pal)
 
         val nowMs = SntpSync.exactInternetNowMs(this)
         val place = AlexandriaSchedule.savedPlaceName(this)
@@ -1130,11 +1291,7 @@ class MainActivity : Activity(), SensorEventListener {
         }
         val fullDateStr = SimpleDateFormat("EEE, MMM d", AppLocale.localeFor(appLang)).apply { timeZone = tz }.format(Date(nowMs))
 
-        val listTitle = when (appLang) {
-            "en" -> shortPlace + " Prayers"
-            "ar" -> shortPlace + " · المواقيت"
-            else -> shortPlace + " · " + AppLocale.tr(ar, "Schedule", "المواقيت")
-        }
+        val listTitle = AppLocale.trPrayersHeading(shortPlace, ar)
         listCard.addView(makeLabel(this, listTitle, 18f, pal.text, bold = true))
         listCard.addView(makeLabel(
             this,
@@ -1461,6 +1618,7 @@ class MainActivity : Activity(), SensorEventListener {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 16))
         }
+        addPermissionBannerIfNeeded(wrap, pal)
 
         val curDur = prefs.getInt("duration_minutes", 2).let { if (it == 4 || it == 6) it else 2 }
         val curLead = prefs.getInt("lead_minutes", 15).coerceIn(5, 60)
@@ -1516,51 +1674,6 @@ class MainActivity : Activity(), SensorEventListener {
         ).apply {
             setPadding(0, dp(this@MainActivity, 2), 0, 0)
         })
-        mainCard.addView(dividerLine(this, pal.borderLight, 12, 12))
-
-        // 0. Language Selector Card (8 Languages · 4x2 Grid)
-        val langCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12))
-            background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
-        }
-        langCard.addView(makeLabel(this, AppLocale.tr(ar, "Language", "اللغة"), 16f, pal.text, bold = true))
-        langCard.addView(makeLabel(
-            this,
-            AppLocale.tr(ar, "Switch between 8 app languages", "التبديل الفوري بين ٨ لغات"),
-            15f,
-            pal.subText
-        ).apply {
-            setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 8))
-        })
-        for ((rIdx, chunk) in AppLocale.SUPPORTED_LANGS.chunked(4).withIndex()) {
-            val langBtnsRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutDirection = View.LAYOUT_DIRECTION_LTR
-            }
-            chunk.forEachIndexed { cIdx, (code, title) ->
-                val active = (appLang == code)
-                langBtnsRow.addView(TextView(this).apply {
-                    text = title
-                    textSize = 11.5f
-                    gravity = Gravity.CENTER
-                    setSingleLine(true)
-                    ellipsize = TextUtils.TruncateAt.END
-                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    setTextColor(if (active) Color.WHITE else pal.text)
-                    setPadding(dp(this@MainActivity, 2), 0, dp(this@MainActivity, 2), 0)
-                    background = roundBox(this@MainActivity, if (active) pal.teal else pal.card, 10, if (active) pal.teal else pal.border, 1)
-                    setOnClickListener { switchLanguage(code) }
-                }, LinearLayout.LayoutParams(0, dp(this@MainActivity, 40), 1f).apply {
-                    if (cIdx < 3) rightMargin = dp(this@MainActivity, 6)
-                })
-            }
-            langCard.addView(langBtnsRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                if (rIdx == 0) bottomMargin = dp(this@MainActivity, 6)
-            })
-        }
-        mainCard.addView(langCard)
-
         mainCard.addView(dividerLine(this, pal.borderLight, 12, 12))
 
         // 1. Pre-prayer Lead Time (2x2 grid)
@@ -1621,12 +1734,27 @@ class MainActivity : Activity(), SensorEventListener {
             gravity = Gravity.CENTER
             background = roundBox(this@MainActivity, if (darkMode) pal.teal else Color.parseColor("#1E2421"), 12)
             setOnClickListener {
-                startActivity(Intent(this@MainActivity, AlarmActivity::class.java).apply {
+                val svcIntent = Intent(this@MainActivity, AlarmForegroundService::class.java).apply {
+                    action = AlarmForegroundService.ACTION_START
                     putExtra("prayer_name", "Fajr (Test)")
                     putExtra("alarm_mode", "pre")
                     putExtra("duration_minutes", curDur)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                })
+                }
+                val svcOk = runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(svcIntent)
+                    } else {
+                        startService(svcIntent)
+                    }
+                }.isSuccess
+                if (!svcOk || !Settings.canDrawOverlays(this@MainActivity)) {
+                    startActivity(Intent(this@MainActivity, AlarmActivity::class.java).apply {
+                        putExtra("prayer_name", "Fajr (Test)")
+                        putExtra("alarm_mode", "pre")
+                        putExtra("duration_minutes", curDur)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    })
+                }
             }
             addView(VectorIconView(this@MainActivity, "bell", Color.WHITE, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 18), dp(this@MainActivity, 18)).apply { marginEnd = dp(this@MainActivity, 8) })
             addView(makeLabel(this@MainActivity, AppLocale.tr(ar, "Test Alarm", "اختبار المنبه"), 16f, Color.WHITE, bold = true))
@@ -1670,8 +1798,8 @@ class MainActivity : Activity(), SensorEventListener {
             background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
         }
         fun refreshCodeHelper() {
-            val typed = codeInput.text.toString().trim().ifEmpty { "1234" }
-            val digitsOnly = typed.all { it in '0'..'9' }
+            val typed = codeInput.text.toString().trim()
+            val digitsOnly = (typed.ifEmpty { savedCode }).all { it in '0'..'9' }
             val dirty = typed != savedCode
             val modeTxt = if (digitsOnly) {
                 AppLocale.tr(ar, "Keypad unlock", "إيقاف بلوحة أرقام")
@@ -1694,7 +1822,14 @@ class MainActivity : Activity(), SensorEventListener {
             }
         }
         saveCodeBtn.setOnClickListener {
-            val clean = codeInput.text.toString().trim().ifEmpty { "1234" }
+            val clean = codeInput.text.toString().trim()
+            if (clean.length !in 3..10) {
+                val errMsg = AppLocale.tr(ar, "Use 3 to 10 characters", "استخدم ٣ إلى ١٠ أحرف")
+                codeModeLbl.text = errMsg
+                codeModeLbl.setTextColor(pal.dangerText)
+                Toast.makeText(this@MainActivity, errMsg, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             prefs.edit().putString("stop_code", clean).apply()
             rebuildSectionBody()
             Toast.makeText(
@@ -2882,40 +3017,155 @@ class MainActivity : Activity(), SensorEventListener {
         }
     }
 
+    private fun missingAlarmPermissions(ar: Boolean): List<Pair<String, Intent>> {
+        val missing = ArrayList<Pair<String, Intent>>()
+        val pkgUri = Uri.parse("package:" + packageName)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            if (!am.canScheduleExactAlarms()) {
+                missing.add(
+                    Pair(
+                        AppLocale.tr(ar, "Exact Alarms", "المنبهات الدقيقة"),
+                        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply { data = pkgUri }
+                    )
+                )
+            }
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            missing.add(
+                Pair(
+                    AppLocale.tr(ar, "Display Over Apps", "الظهور فوق التطبيقات"),
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply { data = pkgUri }
+                )
+            )
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (!nm.canUseFullScreenIntent()) {
+                missing.add(
+                    Pair(
+                        AppLocale.tr(ar, "Full-Screen Alarms", "تنبيهات ملء الشاشة"),
+                        Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply { data = pkgUri }
+                    )
+                )
+            }
+        }
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            pm != null &&
+            !pm.isIgnoringBatteryOptimizations(packageName)
+        ) {
+            missing.add(
+                Pair(
+                    AppLocale.tr(ar, "Unrestricted Battery", "البطارية بلا قيود"),
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply { data = pkgUri }
+                )
+            )
+        }
+        return missing
+    }
+
+    private fun permissionSignature(): String {
+        val exact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
+        } else true
+        val overlay = Settings.canDrawOverlays(this)
+        val fsi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).canUseFullScreenIntent()
+        } else true
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val batt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && pm != null) {
+            pm.isIgnoringBatteryOptimizations(packageName)
+        } else true
+        return "$exact|$overlay|$fsi|$batt"
+    }
+
+    private fun openNextPermissionSetting(missing: List<Pair<String, Intent>>) {
+        val nextIntent = missing.firstOrNull()?.second ?: return
+        val ok = runCatching { startActivity(nextIntent) }.isSuccess
+        if (!ok) {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:" + packageName)
+                })
+            }
+        }
+    }
+
+    private fun addPermissionBannerIfNeeded(parent: LinearLayout, pal: AppPalette) {
+        val ar = isAr()
+        val missing = missingAlarmPermissions(ar)
+        if (missing.isEmpty()) return
+
+        val bg = if (darkMode) Color.parseColor("#3B2810") else Color.parseColor("#FEF3C7")
+        val bd = Color.parseColor("#F59E0B")
+        val titleCol = if (darkMode) Color.parseColor("#FDE68A") else Color.parseColor("#92400E")
+        val bodyCol = if (darkMode) Color.parseColor("#FCD34D") else Color.parseColor("#78350F")
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12))
+            background = roundBox(this@MainActivity, bg, 14, bd, 1)
+        }
+        val hdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        hdr.addView(
+            VectorIconView(this, "bell", bd, 2f),
+            LinearLayout.LayoutParams(dp(this@MainActivity, 18), dp(this@MainActivity, 18)).apply {
+                marginEnd = dp(this@MainActivity, 8)
+            }
+        )
+        hdr.addView(makeLabel(this, AppLocale.tr(ar, "Enable Alarm Popup Over Apps", "فعّل ظهور المنبه فوق التطبيقات"), 15f, titleCol, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        card.addView(hdr)
+        card.addView(makeLabel(
+            this,
+            AppLocale.tr(ar, "Allow Display Over Apps, Exact Alarms & Battery so alarms ring and open over any app or lockscreen.", "اسمح بالظهور فوق التطبيقات والمنبهات الدقيقة والبطارية ليعمل الأذان والمنبه دائماً فوراً."),
+            13f,
+            bodyCol
+        ).apply {
+            setPadding(0, dp(this@MainActivity, 4), 0, dp(this@MainActivity, 6))
+        })
+        card.addView(makeLabel(
+            this,
+            missing.joinToString(" · ") { it.first },
+            13f,
+            titleCol,
+            bold = true
+        ).apply {
+            setPadding(0, 0, 0, dp(this@MainActivity, 10))
+        })
+
+        val allowBtn = makeLabel(this, AppLocale.tr(ar, "Allow Now", "السماح الآن") + " (" + missing.first().first + ")", 14f, Color.WHITE, bold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 10), dp(this@MainActivity, 12), dp(this@MainActivity, 10))
+            background = roundBox(this@MainActivity, Color.parseColor("#D97706"), 10)
+            setOnClickListener { openNextPermissionSetting(missing) }
+        }
+        card.addView(allowBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        parent.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(this@MainActivity, 10)
+        })
+    }
+
     private fun ensureAndroidPermissions() {
+        lastPermSig = permissionSignature()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 301)
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            if (!am.canScheduleExactAlarms()) {
-                runCatching {
-                    startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                        data = Uri.parse("package:" + packageName)
-                    })
-                }
-            }
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (!nm.canUseFullScreenIntent()) {
-                runCatching {
-                    startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
-                        data = Uri.parse("package:" + packageName)
-                    })
-                }
-            }
-        }
-
-        if (!Settings.canDrawOverlays(this)) {
-            runCatching {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
-                    data = Uri.parse("package:" + packageName)
-                })
+        val prefs = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("perm_wizard_shown_v3", false)) {
+            prefs.edit().putBoolean("perm_wizard_shown_v3", true).apply()
+            val missing = missingAlarmPermissions(isAr())
+            if (missing.isNotEmpty()) {
+                openNextPermissionSetting(missing)
             }
         }
     }

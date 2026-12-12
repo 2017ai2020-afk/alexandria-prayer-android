@@ -10,9 +10,10 @@ object AlarmScheduler {
     private const val REQ_CODE = 515
     private const val REMINDER_REQ_CODE = 525
 
-    fun scheduleNext(context: Context) {
-        val internetNowMs = SntpSync.exactInternetNowMs(context)
-        AlexandriaSchedule.ensureDefaultSchedule(context, internetNowMs)
+    fun scheduleNext(context: Context, minAnchorMs: Long = 0L) {
+        val actualNowMs = SntpSync.exactInternetNowMs(context)
+        val internetNowMs = maxOf(actualNowMs, minAnchorMs)
+        AlexandriaSchedule.ensureDefaultSchedule(context, actualNowMs)
         scheduleNextReminder(context)
 
         val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
@@ -34,7 +35,7 @@ object AlarmScheduler {
             return
         }
 
-        val delayMs = (target.alarmUtcMs - internetNowMs).coerceAtLeast(20L)
+        val delayMs = (target.alarmUtcMs - actualNowMs).coerceAtLeast(20L)
         val triggerWallMs = System.currentTimeMillis() + delayMs
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {

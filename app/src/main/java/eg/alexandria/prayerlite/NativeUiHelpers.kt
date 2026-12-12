@@ -125,8 +125,25 @@ object AppLocale {
         "ru" to "Русский"
     )
 
+    val SUPPORTED_LANG_SUBTITLES: Map<String, String> = mapOf(
+        "en" to "English (US)",
+        "ar" to "العربية (Arabic)",
+        "id" to "Bahasa Indonesia",
+        "ms" to "Bahasa Melayu",
+        "tr" to "Türkçe (Turkish)",
+        "ur" to "اردو (Urdu)",
+        "fr" to "Français (French)",
+        "ru" to "Русский (Russian)"
+    )
+
     @Volatile
     var activeLang: String = "en"
+
+    @Volatile
+    var skipNextSplash: Boolean = false
+
+    fun nativeLabelFor(lang: String = activeLang): String =
+        SUPPORTED_LANGS.firstOrNull { it.first == lang }?.second ?: "English"
 
     fun normalizeLang(raw: String?): String = when (raw) {
         "en", "ar", "id", "ms", "tr", "ur", "fr", "ru" -> raw
@@ -446,6 +463,68 @@ object AppLocale {
         "fr" -> "Page $pageNum/604 · Juz $juz"
         "ru" -> "Стр. $pageNum/604 · Джуз $juz"
         else -> "p.$pageNum/604 · Juz $juz"
+    }
+
+    fun trPrayersHeading(shortCity: String, ar: Boolean): String = when (if (ar) "ar" else activeLang) {
+        "ar" -> "$shortCity · المواقيت"
+        "id" -> "$shortCity · Waktu Salat"
+        "ms" -> "$shortCity · Waktu Solat"
+        "tr" -> "$shortCity · Vakitler"
+        "ur" -> "$shortCity · اوقاتِ نماز"
+        "fr" -> "$shortCity · Prières"
+        "ru" -> "$shortCity · Намазы"
+        else -> "$shortCity Prayers"
+    }
+
+    fun formatDaysCountdown(diffDays: Int, ar: Boolean): String {
+        val lang = if (ar) "ar" else activeLang
+        if (diffDays <= 0) return tr(ar, "Today", "اليوم")
+        if (diffDays == 1) {
+            return when (lang) {
+                "ar" -> "غداً"
+                "ur" -> "کل"
+                "id", "ms" -> "1h"
+                "tr" -> "1g"
+                "fr" -> "1j"
+                "ru" -> "1д"
+                else -> "1d"
+            }
+        }
+        return when (lang) {
+            "ar" -> "$diffDays يوم"
+            "ur" -> "$diffDays دن"
+            "id", "ms" -> "${diffDays}h"
+            "tr" -> "${diffDays}g"
+            "fr" -> "${diffDays}j"
+            "ru" -> "${diffDays}д"
+            else -> "${diffDays}d"
+        }
+    }
+
+    fun formatMonthShort(mIdx: Int, ar: Boolean): String {
+        val safeIdx = mIdx.coerceIn(0, 11)
+        val lang = if (ar) "ar" else activeLang
+        return when (lang) {
+            "ar" -> arrayOf("ينا", "فبر", "مار", "أبر", "ماي", "يون", "يول", "أغس", "سبت", "أكت", "نوف", "ديس")[safeIdx]
+            "id" -> arrayOf("JAN", "FEB", "MAR", "APR", "MEI", "JUN", "JUL", "AGU", "SEP", "OKT", "NOV", "DES")[safeIdx]
+            "ms" -> arrayOf("JAN", "FEB", "MAC", "APR", "MEI", "JUN", "JUL", "OGO", "SEP", "OKT", "NOV", "DIS")[safeIdx]
+            "tr" -> arrayOf("OCA", "ŞUB", "MAR", "NİS", "MAY", "HAZ", "TEM", "AĞU", "EYL", "EKİ", "KAS", "ARA")[safeIdx]
+            "ur" -> arrayOf("جنو", "فرور", "مارچ", "اپر", "مئی", "جون", "جول", "اگس", "ستم", "اکتو", "نوم", "دسم")[safeIdx]
+            "fr" -> arrayOf("JAN", "FÉV", "MAR", "AVR", "MAI", "JUIN", "JUIL", "AOÛ", "SEP", "OCT", "NOV", "DÉC")[safeIdx]
+            "ru" -> arrayOf("ЯНВ", "ФЕВ", "МАР", "АПР", "МАЙ", "ИЮН", "ИЮЛ", "АВГ", "СЕН", "ОКТ", "НОЯ", "ДЕК")[safeIdx]
+            else -> arrayOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")[safeIdx]
+        }
+    }
+
+    fun formatStopMarkSummary(page: Int, surahLabel: String, ayah: Int, ar: Boolean): String = when (if (ar) "ar" else activeLang) {
+        "ar" -> "صفحة $page · $surahLabel · الآية $ayah"
+        "id" -> "Hal. $page · $surahLabel · Ayat $ayah"
+        "ms" -> "Hal. $page · $surahLabel · Ayat $ayah"
+        "tr" -> "Sayfa $page · $surahLabel · Ayet $ayah"
+        "ur" -> "صفحہ $page · $surahLabel · آیت $ayah"
+        "fr" -> "Page $page · $surahLabel · Verset $ayah"
+        "ru" -> "Стр. $page · $surahLabel · Аят $ayah"
+        else -> "Page $page · $surahLabel · Ayah $ayah"
     }
 
     fun formatStopMarkSummary(page: Int, surah: Int, ayah: Int, ar: Boolean): String = when (if (ar) "ar" else activeLang) {
@@ -1254,9 +1333,35 @@ object AppLocale {
             "Wake Up Before Sunrise" to "Bangun Sebelum Syuruq",
             "Fajr pre-alarm was missed · Enter stop code before sunrise" to "Alarm Subuh terlewat · Masukkan kode sebelum Syuruq",
             "Adhan is playing" to "Azan sedang berkumandang",
+            "Adhan Playing" to "Azan Berkumandang",
             "Get ready to pray · Enter stop code to dismiss" to "Bersiap sholat · Masukkan kode untuk menghentikan",
             "Holiday & Event Reminders" to "Pengingat Hari Libur & Acara",
-            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "Notifikasi Subuh & Maghrib sehari sebelum acara"
+            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "Notifikasi Subuh & Maghrib sehari sebelum acara",
+            "days saved" to "hari tersimpan",
+            "Go p." to "Ke hal. ",
+            "Go p.1" to "Ke hal. 1",
+            "Language / اللغة" to "Bahasa / Language",
+            "Choose Language" to "Pilih Bahasa",
+            "Apply" to "Terapkan",
+            "The app will restart in the selected language" to "Aplikasi akan dimuat ulang dalam bahasa yang dipilih",
+            "Use 3 to 10 characters" to "Gunakan 3 hingga 10 karakter",
+            "Bookmarks" to "Penanda Halaman",
+            "No bookmarks saved" to "Belum ada halaman tersimpan",
+            "Mark Page" to "Tandai Halaman",
+            "Green" to "Hijau",
+            "Yellow" to "Kuning",
+            "Blue" to "Biru",
+            "Pink" to "Merah Muda",
+            "Purple" to "Ungu",
+            "Highlight removed" to "Sorotan dihapus",
+            "Stop Sign cleared" to "Tanda berhenti dihapus",
+            "Enable Alarm Popup Over Apps" to "Aktifkan Tampilan Alarm di Atas Aplikasi",
+            "Allow Display Over Apps, Exact Alarms & Battery so alarms ring and open over any app or lockscreen." to "Izinkan Tampil di Atas Aplikasi, Alarm Tepat Waktu & Baterai agar alarm dan azan selalu berbunyi otomatis.",
+            "Allow Now" to "Izinkan Sekarang",
+            "Display Over Apps" to "Tampil di Atas Aplikasi",
+            "Full-Screen Alarms" to "Alarm Layar Penuh",
+            "Exact Alarms" to "Alarm Tepat Waktu",
+            "Unrestricted Battery" to "Baterai Tanpa Batasan"
         ),
         "ms" to mapOf(
             "Prayer Times" to "Waktu Solat",
@@ -1441,9 +1546,35 @@ object AppLocale {
             "Wake Up Before Sunrise" to "Bangun Sebelum Syuruk",
             "Fajr pre-alarm was missed · Enter stop code before sunrise" to "Penggera Subuh terlepas · Masukkan kod sebelum Syuruk",
             "Adhan is playing" to "Azan sedang berkumandang",
+            "Adhan Playing" to "Azan Berkumandang",
             "Get ready to pray · Enter stop code to dismiss" to "Bersedia untuk solat · Masukkan kod untuk berhenti",
             "Holiday & Event Reminders" to "Peringatan Cuti & Acara",
-            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "Notifikasi Subuh & Maghrib sehari sebelum acara"
+            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "Notifikasi Subuh & Maghrib sehari sebelum acara",
+            "days saved" to "hari disimpan",
+            "Go p." to "Ke hal. ",
+            "Go p.1" to "Ke hal. 1",
+            "Language / اللغة" to "Bahasa / Language",
+            "Choose Language" to "Pilih Bahasa",
+            "Apply" to "Gunakan",
+            "The app will restart in the selected language" to "Aplikasi akan dimuat semula dalam bahasa yang dipilih",
+            "Use 3 to 10 characters" to "Gunakan 3 hingga 10 aksara",
+            "Bookmarks" to "Penanda Buku",
+            "No bookmarks saved" to "Tiada penanda disimpan",
+            "Mark Page" to "Tanda Halaman",
+            "Green" to "Hijau",
+            "Yellow" to "Kuning",
+            "Blue" to "Biru",
+            "Pink" to "Merah Jambu",
+            "Purple" to "Ungu",
+            "Highlight removed" to "Sorotan dipadam",
+            "Stop Sign cleared" to "Tanda berhenti dipadam",
+            "Enable Alarm Popup Over Apps" to "Aktifkan Paparan Penggera Atas Aplikasi",
+            "Allow Display Over Apps, Exact Alarms & Battery so alarms ring and open over any app or lockscreen." to "Benarkan Papar Atas Aplikasi, Penggera Tepat & Bateri supaya azan dan penggera berbunyi automatik.",
+            "Allow Now" to "Benarkan Sekarang",
+            "Display Over Apps" to "Papar Atas Aplikasi",
+            "Full-Screen Alarms" to "Penggera Skrin Penuh",
+            "Exact Alarms" to "Penggera Tepat",
+            "Unrestricted Battery" to "Bateri Tanpa Sekatan"
         ),
         "tr" to mapOf(
             "Prayer Times" to "Namaz Vakitleri",
@@ -1628,9 +1759,35 @@ object AppLocale {
             "Wake Up Before Sunrise" to "Güneş Doğmadan Uyan",
             "Fajr pre-alarm was missed · Enter stop code before sunrise" to "Sabah uyarısı kaçırıldı · Güneşten önce kodu girin",
             "Adhan is playing" to "Ezan okunuyor",
+            "Adhan Playing" to "Ezan Okunuyor",
             "Get ready to pray · Enter stop code to dismiss" to "Namaza hazırlanın · Durdurmak için kodu girin",
             "Holiday & Event Reminders" to "Tatil ve Etkinlik Hatırlatıcıları",
-            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "Sabitlenen günler için bir gün önce Sabah ve Akşam bildirimi"
+            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "Sabitlenen günler için bir gün önce Sabah ve Akşam bildirimi",
+            "days saved" to "gün kaydedildi",
+            "Go p." to "Sayfa ",
+            "Go p.1" to "Sayfa 1",
+            "Language / اللغة" to "Dil / Language",
+            "Choose Language" to "Dil Seçin",
+            "Apply" to "Uygula",
+            "The app will restart in the selected language" to "Uygulama seçilen dilde yeniden başlayacak",
+            "Use 3 to 10 characters" to "3 ila 10 karakter kullanın",
+            "Bookmarks" to "Yer İmleri",
+            "No bookmarks saved" to "Kayıtlı yer imi yok",
+            "Mark Page" to "Sayfayı İşaretle",
+            "Green" to "Yeşil",
+            "Yellow" to "Sarı",
+            "Blue" to "Mavi",
+            "Pink" to "Pembe",
+            "Purple" to "Mor",
+            "Highlight removed" to "Vurgu kaldırıldı",
+            "Stop Sign cleared" to "Durma işareti temizlendi",
+            "Enable Alarm Popup Over Apps" to "Uygulamalar Üstünde Alarmı Aç",
+            "Allow Display Over Apps, Exact Alarms & Battery so alarms ring and open over any app or lockscreen." to "Alarm ve ezanın her uygulamanın ve kilit ekranının üzerinde otomatik çalması için izin verin.",
+            "Allow Now" to "Şimdi İzin Ver",
+            "Display Over Apps" to "Diğer Uygulamaların Üstünde",
+            "Full-Screen Alarms" to "Tam Ekran Alarmlar",
+            "Exact Alarms" to "Tam Zamanlı Alarmlar",
+            "Unrestricted Battery" to "Kısıtlamasız Pil"
         ),
         "ur" to mapOf(
             "Prayer Times" to "اوقاتِ نماز",
@@ -1815,9 +1972,35 @@ object AppLocale {
             "Wake Up Before Sunrise" to "طلوعِ آفتاب سے پہلے جاگیں",
             "Fajr pre-alarm was missed · Enter stop code before sunrise" to "فجر کا الارم چھوٹ گیا · طلوع سے پہلے کوڈ درج کریں",
             "Adhan is playing" to "اذان جاری ہے",
+            "Adhan Playing" to "اذان جاری ہے",
             "Get ready to pray · Enter stop code to dismiss" to "نماز کی تیاری کریں · بند کرنے کے لیے کوڈ درج کریں",
             "Holiday & Event Reminders" to "تعطیلات اور تقریب یاددہانی",
-            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "ایک دن پہلے فجر و مغرب پر اطلاع"
+            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "ایک دن پہلے فجر و مغرب پر اطلاع",
+            "days saved" to "دن محفوظ",
+            "Go p." to "صفحہ ",
+            "Go p.1" to "صفحہ 1",
+            "Language / اللغة" to "زبان / Language",
+            "Choose Language" to "زبان منتخب کریں",
+            "Apply" to "لاگو کریں",
+            "The app will restart in the selected language" to "ایپ منتخب کردہ زبان میں دوبارہ شروع ہوگی",
+            "Use 3 to 10 characters" to "3 سے 10 حروف استعمال کریں",
+            "Bookmarks" to "محفوظ صفحات",
+            "No bookmarks saved" to "کوئی نشانی محفوظ نہیں",
+            "Mark Page" to "صفحہ محفوظ کریں",
+            "Green" to "سبز",
+            "Yellow" to "پیلا",
+            "Blue" to "نیلا",
+            "Pink" to "گلابی",
+            "Purple" to "جامنی",
+            "Highlight removed" to "ہائی لائٹ ختم کر دی گئی",
+            "Stop Sign cleared" to "توقف کی نشانی ہٹا دی گئی",
+            "Enable Alarm Popup Over Apps" to "ایپس کے اوپر الارم اسکرین فعال کریں",
+            "Allow Display Over Apps, Exact Alarms & Battery so alarms ring and open over any app or lockscreen." to "ہر ایپ اور لاک اسکرین پر اذان و الارم فوراً چلنے کے لیے یہ اجازتیں فعال کریں۔",
+            "Allow Now" to "ابھی اجازت دیں",
+            "Display Over Apps" to "ایپس کے اوپر دکھائیں",
+            "Full-Screen Alarms" to "فل اسکرین الارم",
+            "Exact Alarms" to "درست وقت کے الارم",
+            "Unrestricted Battery" to "بغیر پابندی بیٹری"
         ),
         "fr" to mapOf(
             "Prayer Times" to "Heures de Prière",
@@ -2002,9 +2185,35 @@ object AppLocale {
             "Wake Up Before Sunrise" to "Réveil avant le lever",
             "Fajr pre-alarm was missed · Enter stop code before sunrise" to "Pré-alarme Fajr manquée · Entrez le code avant Chourouq",
             "Adhan is playing" to "L'Adhan est en cours",
+            "Adhan Playing" to "Adhan en cours",
             "Get ready to pray · Enter stop code to dismiss" to "Préparez-vous · Entrez le code pour arrêter",
             "Holiday & Event Reminders" to "Rappels de Fêtes et Événements",
-            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "Notifications la veille au Fajr et au Maghrib"
+            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "Notifications la veille au Fajr et au Maghrib",
+            "days saved" to "jours enregistrés",
+            "Go p." to "Page ",
+            "Go p.1" to "Page 1",
+            "Language / اللغة" to "Langue / Language",
+            "Choose Language" to "Choisir la langue",
+            "Apply" to "Appliquer",
+            "The app will restart in the selected language" to "L'application redémarrera dans la langue sélectionnée",
+            "Use 3 to 10 characters" to "Utilisez 3 à 10 caractères",
+            "Bookmarks" to "Marque-pages",
+            "No bookmarks saved" to "Aucun marque-page enregistré",
+            "Mark Page" to "Marquer la page",
+            "Green" to "Vert",
+            "Yellow" to "Jaune",
+            "Blue" to "Bleu",
+            "Pink" to "Rose",
+            "Purple" to "Violet",
+            "Highlight removed" to "Surlignage supprimé",
+            "Stop Sign cleared" to "Signet d'arrêt effacé",
+            "Enable Alarm Popup Over Apps" to "Afficher l'alarme sur les autres applis",
+            "Allow Display Over Apps, Exact Alarms & Battery so alarms ring and open over any app or lockscreen." to "Autorisez l'affichage par-dessus, les alarmes exactes et la batterie pour que l'Adhan sonne automatiquement.",
+            "Allow Now" to "Autoriser",
+            "Display Over Apps" to "Superposition sur applis",
+            "Full-Screen Alarms" to "Alarmes plein écran",
+            "Exact Alarms" to "Alarmes exactes",
+            "Unrestricted Battery" to "Batterie illimitée"
         ),
         "ru" to mapOf(
             "Prayer Times" to "Время молитв",
@@ -2189,9 +2398,35 @@ object AppLocale {
             "Wake Up Before Sunrise" to "Проснитесь до восхода",
             "Fajr pre-alarm was missed · Enter stop code before sunrise" to "Будильник Фаджра пропущен · Введите код до восхода",
             "Adhan is playing" to "Звучит Азан",
+            "Adhan Playing" to "Звучит Азан",
             "Get ready to pray · Enter stop code to dismiss" to "Готовьтесь к молитве · Введите код для сброса",
             "Holiday & Event Reminders" to "Напоминания о праздниках",
-            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "Уведомления в Фаджр и Магриб накануне события"
+            "Day-before Fajr and Maghrib notifications for pinned calendar events" to "Уведомления в Фаджр и Магриб накануне события",
+            "days saved" to "дн. сохранено",
+            "Go p." to "Стр. ",
+            "Go p.1" to "Стр. 1",
+            "Language / اللغة" to "Язык / Language",
+            "Choose Language" to "Выбрать язык",
+            "Apply" to "Применить",
+            "The app will restart in the selected language" to "Приложение перезапустится на выбранном языке",
+            "Use 3 to 10 characters" to "Используйте от 3 до 10 символов",
+            "Bookmarks" to "Закладки",
+            "No bookmarks saved" to "Нет сохранённых страниц",
+            "Mark Page" to "Отметить стр.",
+            "Green" to "Зеленый",
+            "Yellow" to "Желтый",
+            "Blue" to "Синий",
+            "Pink" to "Розовый",
+            "Purple" to "Фиолетовый",
+            "Highlight removed" to "Выделение удалено",
+            "Stop Sign cleared" to "Стоп-метка удалена",
+            "Enable Alarm Popup Over Apps" to "Разрешить будильник поверх приложений",
+            "Allow Display Over Apps, Exact Alarms & Battery so alarms ring and open over any app or lockscreen." to "Разрешите показ поверх окон, точные будильники и фоновую работу для мгновенного запуска Азана.",
+            "Allow Now" to "Разрешить",
+            "Display Over Apps" to "Поверх других окон",
+            "Full-Screen Alarms" to "На весь экран",
+            "Exact Alarms" to "Точные будильники",
+            "Unrestricted Battery" to "Батарея без ограничений"
         )
     )
 }
@@ -2604,6 +2839,16 @@ class VectorIconView(
                 p.lineTo(17f, 11f); p.lineTo(17f, 5f)
                 p.lineTo(18.5f, 3.5f); p.lineTo(5.5f, 3.5f)
                 p.lineTo(7f, 5f); p.lineTo(7f, 11f); p.close()
+                canvas.drawPath(p, strokePaint)
+            }
+            "globe" -> {
+                canvas.drawCircle(12f, 12f, 9.2f, strokePaint)
+                canvas.drawLine(2.8f, 12f, 21.2f, 12f, strokePaint)
+                rf.set(8.2f, 2.8f, 15.8f, 21.2f)
+                canvas.drawOval(rf, strokePaint)
+            }
+            "check" -> {
+                p.moveTo(5f, 12.5f); p.lineTo(9.8f, 17.2f); p.lineTo(19f, 7.2f)
                 canvas.drawPath(p, strokePaint)
             }
             else -> {
