@@ -164,72 +164,75 @@ class AlarmReceiver : BroadcastReceiver() {
         val wakeLock = pm.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK,
             "PrayerTimes:AlarmWake"
-        )
-        wakeLock.acquire(25_000L)
+        ).apply { acquire(10_000L) }
 
         @Suppress("DEPRECATION")
-        val screenLock = runCatching {
-            pm.newWakeLock(
-                PowerManager.FULL_WAKE_LOCK or
-                    PowerManager.ACQUIRE_CAUSES_WAKEUP or
-                    PowerManager.ON_AFTER_RELEASE,
-                "PrayerTimes:ScreenWake"
-            ).apply { acquire(15_000L) }
-        }.getOrNull()
-
-        val prayerName = intent.getStringExtra("prayer_name") ?: "Prayer"
-        val prayerTimeStr = intent.getStringExtra("prayer_time_str") ?: ""
-        val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
-        val leadMin = intent.getIntExtra("lead_minutes", settings.getInt("lead_minutes", 15))
-        val durationMin = intent.getIntExtra("duration_minutes", settings.getInt("duration_minutes", 2))
-        val targetUtcMs = intent.getLongExtra("alarm_target_utc_ms", 0L)
-
-        // Queue upcoming Adhan / next prayer immediately so nothing drops even if interrupted
-        val nowMs = SntpSync.exactInternetNowMs(context)
-        AlarmScheduler.scheduleNext(context, maxOf(targetUtcMs, nowMs) + 1_500L)
-
-        // Start foreground playback service IMMEDIATELY so audio + 15s vibration + overlay always start over ANY app
-        val svcIntent = Intent(context, AlarmForegroundService::class.java).apply {
-            action = AlarmForegroundService.ACTION_START
-            putExtra("prayer_name", prayerName)
-            putExtra("prayer_time_str", prayerTimeStr)
-            putExtra("lead_minutes", leadMin)
-            putExtra("alarm_mode", alarmMode)
-            putExtra("duration_minutes", durationMin)
-        }
-        val svcStarted = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(svcIntent)
-            } else {
-                context.startService(svcIntent)
-            }
-        }.isSuccess
-
-        if (!svcStarted) {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val notif = buildAlarmNotification(context, prayerName, prayerTimeStr, leadMin, alarmMode, durationMin)
-            nm.notify(NOTIF_ID, notif)
-        }
-
-        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-        val isLockedOrScreenOff = (km?.isKeyguardLocked == true) || !pm.isInteractive
-        if (!svcStarted || isLockedOrScreenOff || !Settings.canDrawOverlays(context)) {
-            val alarmIntent = buildAlarmActivityIntent(context, prayerName, prayerTimeStr, leadMin, alarmMode, durationMin)
-            val balOpts = buildBalBundle()
+        val screenLock = if (!pm.isInteractive) {
             runCatching {
-                if (balOpts != null) {
-                    context.startActivity(alarmIntent, balOpts)
+                pm.newWakeLock(
+                    PowerManager.FULL_WAKE_LOCK or
+                        PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                        PowerManager.ON_AFTER_RELEASE,
+                    "PrayerTimes:ScreenWake"
+                ).apply { acquire(8_000L) }
+            }.getOrNull()
+        } else null
+
+        try {
+            val prayerName = intent.getStringExtra("prayer_name") ?: "Prayer"
+            val prayerTimeStr = intent.getStringExtra("prayer_time_str") ?: ""
+            val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+            val leadMin = intent.getIntExtra("lead_minutes", settings.getInt("lead_minutes", 15))
+            val durationMin = intent.getIntExtra("duration_minutes", settings.getInt("duration_minutes", 2))
+            val targetUtcMs = intent.getLongExtra("alarm_target_utc_ms", 0L)
+
+            // Queue upcoming Adhan / next prayer immediately so nothing drops even if interrupted
+            val nowMs = SntpSync.exactInternetNowMs(context)
+            AlarmScheduler.scheduleNext(context, maxOf(targetUtcMs, nowMs) + 1_500L)
+
+            // Start foreground playback service IMMEDIATELY so audio + 15s vibration + overlay always start over ANY app
+            val svcIntent = Intent(context, AlarmForegroundService::class.java).apply {
+                action = AlarmForegroundService.ACTION_START
+                putExtra("prayer_name", prayerName)
+                putExtra("prayer_time_str", prayerTimeStr)
+                putExtra("lead_minutes", leadMin)
+                putExtra("alarm_mode", alarmMode)
+                putExtra("duration_minutes", durationMin)
+            }
+            val svcStarted = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(svcIntent)
                 } else {
-                    context.startActivity(alarmIntent)
+                    context.startService(svcIntent)
+                }
+            }.isSuccess
+
+            if (!svcStarted) {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                val notif = buildAlarmNotification(context, prayerName, prayerTimeStr, leadMin, alarmMode, durationMin)
+                nm.notify(NOTIF_ID, notif)
+            }
+
+            val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            val isLockedOrScreenOff = (km?.isKeyguardLocked == true) || !pm.isInteractive
+            if (!svcStarted || isLockedOrScreenOff || !Settings.canDrawOverlays(context)) {
+                val alarmIntent = buildAlarmActivityIntent(context, prayerName, prayerTimeStr, leadMin, alarmMode, durationMin)
+                val balOpts = buildBalBundle()
+                runCatching {
+                    if (balOpts != null) {
+                        context.startActivity(alarmIntent, balOpts)
+                    } else {
+                        context.startActivity(alarmIntent)
+                    }
                 }
             }
-        }
-
-        if (screenLock?.isHeld == true) {
-            runCatching { screenLock.release() }
-        }
-        if (wakeLock.isHeld) {
-            runCatching { wakeLock.release() }
+        } finally {
+            if (screenLock?.isHeld == true) {
+                runCatching { screenLock.release() }
+            }
+            if (wakeLock.isHeld) {
+                runCatching { wakeLock.release() }
+            }
         }
     }
 

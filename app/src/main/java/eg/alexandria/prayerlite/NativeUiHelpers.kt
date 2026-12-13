@@ -2640,10 +2640,17 @@ fun makeLabel(
     color: Int,
     bold: Boolean = false,
     mono: Boolean = false,
-    medium: Boolean = false
+    medium: Boolean = false,
+    maxFontScale: Float = 0f
 ): TextView = TextView(ctx).apply {
     text = textStr
-    textSize = sp
+    if (maxFontScale > 0f) {
+        val curScale = ctx.resources.configuration.fontScale.coerceAtLeast(1f)
+        val effectiveSp = if (curScale > maxFontScale) sp * (maxFontScale / curScale) else sp
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, effectiveSp)
+    } else {
+        textSize = sp
+    }
     setTextColor(color)
     typeface = when {
         mono && bold -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
@@ -3161,7 +3168,9 @@ class CountdownRingView(context: Context) : View(context) {
     private val bellPath = Path()
 
     fun updateState(ratio: Float, dark: Boolean) {
-        progressRatio = ratio.coerceIn(0.04f, 1f)
+        val clamped = ratio.coerceIn(0.04f, 1f)
+        if (darkMode == dark && abs(clamped - progressRatio) < 0.005f) return
+        progressRatio = clamped
         darkMode = dark
         invalidate()
     }
@@ -3243,6 +3252,8 @@ class QiblaCompassView(context: Context) : View(context) {
     private var goldShader: Shader? = null
 
     fun updateCompass(qDeg: Float?, hDeg: Float, dark: Boolean, arMode: Boolean = false) {
+        val hDelta = abs(((hDeg - headingDeg + 540f) % 360f) - 180f)
+        if (qiblaDeg == qDeg && darkMode == dark && arabicLabels == arMode && hDelta < 0.35f) return
         qiblaDeg = qDeg
         headingDeg = hDeg
         darkMode = dark
@@ -3368,7 +3379,7 @@ class QiblaCompassView(context: Context) : View(context) {
             } else null
             if (cardinal != null) {
                 labelPaint.color = if (isNorth) Color.parseColor("#FCA5A5") else Color.WHITE
-                labelPaint.textSize = if (isNorth) 15f else 12f
+                labelPaint.textSize = if (isNorth) 18.5f else 15f
                 canvas.drawText(cardinal, 160f, 52f, labelPaint)
             }
             canvas.restore()

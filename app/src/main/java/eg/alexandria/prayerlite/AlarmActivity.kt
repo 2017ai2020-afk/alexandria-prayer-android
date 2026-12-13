@@ -133,6 +133,7 @@ object ActiveAlarmEngine {
     private var vibrator: Vibrator? = null
     private val vibHandler = Handler(Looper.getMainLooper())
     private val stopVibrationRunnable = Runnable { stopVibrationOnly() }
+    private val screenOnTimeoutRunnable = Runnable { clearKeepScreenOnFlags() }
 
     private var isPlaying = false
     private var isDismissed = false
@@ -158,7 +159,30 @@ object ActiveAlarmEngine {
         runCatching { vibrator?.cancel() }
     }
 
+    private fun clearKeepScreenOnFlags() {
+        val ov = overlayWindowView
+        val wm = sysWindowManager
+        if (ov != null && wm != null) {
+            runCatching {
+                val lp = ov.layoutParams as? WindowManager.LayoutParams
+                if (lp != null && (lp.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0) {
+                    lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
+                    wm.updateViewLayout(ov, lp)
+                }
+            }
+        }
+        activeActivity?.let { act ->
+            runCatching { act.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        }
+    }
+
+    private fun scheduleScreenTimeout() {
+        vibHandler.removeCallbacks(screenOnTimeoutRunnable)
+        vibHandler.postDelayed(screenOnTimeoutRunnable, 45_000L)
+    }
+
     private fun detachOverlayOnly() {
+        vibHandler.removeCallbacks(screenOnTimeoutRunnable)
         overlayWindowView?.let { v ->
             runCatching { sysWindowManager?.removeViewImmediate(v) }
         }
@@ -199,8 +223,13 @@ object ActiveAlarmEngine {
         val pm = appCtx.getSystemService(Context.POWER_SERVICE) as PowerManager
         runCatching {
             if (wakeLock?.isHeld == true) wakeLock?.release()
+            val wakeMs = if (alarmMode == "adhan") {
+                (6 * 60_000L) + 15_000L
+            } else {
+                (durationMin * 60_000L) + 15_000L
+            }
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PrayerTimes:EngineWake").apply {
-                acquire((durationMin.coerceAtLeast(6) * 60_000L) + 30_000L)
+                acquire(wakeMs)
             }
         }
 
@@ -248,21 +277,32 @@ object ActiveAlarmEngine {
         }
 
         timer?.cancel()
+        var vibStopped = false
+        var fadeComplete = !gentleFade || (alarmMode == "adhan")
         timer = object : CountDownTimer(totalTimerSec * 1000L, 1000L) {
             override fun onTick(msLeft: Long) {
                 if (activeInstanceId != myId || isDismissed) return
                 val sec = (msLeft / 1000L).toInt().coerceIn(0, totalTimerSec)
                 remainingSec = sec
-                tickUpdater?.invoke(sec, totalTimerSec)
+                if (pm.isInteractive) {
+                    tickUpdater?.invoke(sec, totalTimerSec)
+                }
                 if (alarmMode != "adhan") {
                     val elapsedSec = totalTimerSec - sec
-                    if (elapsedSec >= 15) {
+                    if (!vibStopped && elapsedSec >= 15) {
+                        vibStopped = true
                         stopVibrationOnly()
                     }
-                    if (gentleFade) {
-                        val ramp = if (elapsedSec >= 12) 1f else (0.15f + 0.85f * (elapsedSec / 12f))
-                        val gain = (targetGain * ramp).coerceIn(0.05f, 1f)
-                        runCatching { player?.setVolume(gain, gain) }
+                    if (!fadeComplete) {
+                        if (elapsedSec >= 12) {
+                            fadeComplete = true
+                            val g = targetGain.coerceIn(0.05f, 1f)
+                            runCatching { player?.setVolume(g, g) }
+                        } else {
+                            val ramp = 0.15f + 0.85f * (elapsedSec / 12f)
+                            val gain = (targetGain * ramp).coerceIn(0.05f, 1f)
+                            runCatching { player?.setVolume(gain, gain) }
+                        }
                     }
                 }
             }
@@ -280,6 +320,7 @@ object ActiveAlarmEngine {
         val (splashView, updater) = buildSplashView(activity)
         tickUpdater = updater
         updater(remainingSec, totalTimerSec)
+        scheduleScreenTimeout()
         onFinishedAction = {
             if (!activity.isFinishing) activity.finish()
         }
@@ -315,6 +356,7 @@ object ActiveAlarmEngine {
             wm.addView(rootSplash, lp)
             sysWindowManager = wm
             overlayWindowView = rootSplash
+            scheduleScreenTimeout()
         }.isSuccess
     }
 
@@ -440,6 +482,7 @@ object ActiveAlarmEngine {
     }
 
     private fun stopMediaAndTimerOnly(appCtx: Context, restoreVol: Boolean) {
+        vibHandler.removeCallbacks(screenOnTimeoutRunnable)
         timer?.cancel()
         timer = null
         stopVibrationOnly()
@@ -598,7 +641,7 @@ object ActiveAlarmEngine {
             }
             adhanTimerCard.addView(TextView(uiCtx).apply {
                 text = AppLocale.tr(isAr, "Adhan Playing", "الأذان يصدح الآن")
-                textSize = 13f
+                textSize = 13.5f
                 setTypeface(Typeface.DEFAULT_BOLD)
                 setTextColor(Color.parseColor("#D1FAE5"))
                 gravity = Gravity.CENTER
@@ -689,9 +732,9 @@ object ActiveAlarmEngine {
                 AppLocale.tr(isAr, "Get ready to pray", "استعد للصلاة")
             }
             isAllCaps = !isArScript
-            textSize = if (isArScript) 14f else 12f
+            textSize = if (isArScript) 14.5f else 12.5f
             setTypeface(Typeface.DEFAULT_BOLD)
-            letterSpacing = if (isArScript) 0f else 0.22f
+            letterSpacing = if (isArScript) 0f else 0.20f
             setTextColor(Color.parseColor("#FDE68A"))
             gravity = Gravity.CENTER
             setPadding(0, dp(4), 0, dp(12))
@@ -762,7 +805,8 @@ object ActiveAlarmEngine {
 
         container.addView(TextView(uiCtx).apply {
             text = AppLocale.tr(isAr, "Enter stop code", "أدخل رمز الإيقاف")
-            textSize = 16f
+            textSize = 16.5f
+            setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(10))
@@ -770,7 +814,7 @@ object ActiveAlarmEngine {
 
         val errorLabel = TextView(uiCtx).apply {
             text = AppLocale.tr(isAr, "Incorrect code — try again", "الرمز غير صحيح — حاول مجدداً")
-            textSize = 13f
+            textSize = 16f
             setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(Color.parseColor("#FECACA"))
             gravity = Gravity.CENTER
@@ -789,7 +833,7 @@ object ActiveAlarmEngine {
             for (i in expectedCode.indices) {
                 val dotBox = TextView(uiCtx).apply {
                     text = if (i < enteredCode.length) "•" else ""
-                    textSize = 22f
+                    textSize = 24f
                     setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
                     fontFeatureSettings = "tnum"
                     setTextColor(Color.parseColor("#FDE68A"))
@@ -857,7 +901,7 @@ object ActiveAlarmEngine {
                     val keyBtn = Button(uiCtx).apply {
                         text = lbl
                         isAllCaps = false
-                        textSize = if (lbl == clearLbl) 14f else 21f
+                        textSize = if (lbl == clearLbl) 16f else 25f
                         setTypeface(Typeface.DEFAULT_BOLD)
                         setTextColor(if (lbl == clearLbl || lbl == "⌫") Color.parseColor("#FDE68A") else Color.WHITE)
                         background = GradientDrawable().apply {

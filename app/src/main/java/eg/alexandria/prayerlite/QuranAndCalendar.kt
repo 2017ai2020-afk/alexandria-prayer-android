@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.icu.util.Calendar as IcuCalendar
@@ -20,7 +21,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
 import android.text.TextWatcher
-import android.text.method.LinkMovementMethod
+import android.util.TypedValue
 import android.text.style.BackgroundColorSpan
 import android.text.style.ClickableSpan
 import android.text.style.ForegroundColorSpan
@@ -815,9 +816,11 @@ class HolidayCalendarController(
         wrap.addView(makeLabel(
             context,
             AppLocale.tr(ar, "Sends notification day before at Fajr & Maghrib", "يُرسل تنبيهاً في الفجر والمغرب قبل الموعد بيوم"),
-            13.5f,
+            14f,
             palette.mutedText
-        ))
+        ).apply {
+            setLineSpacing(0f, 1.2f)
+        })
 
         AlertDialog.Builder(context)
             .setTitle(AppLocale.tr(ar, "Pin Reminder · ", "تثبيت تذكير · ") + dateKey)
@@ -929,7 +932,7 @@ class HolidayCalendarController(
         titleCol.addView(makeLabel(
             context,
             NativeHolidays.countryLabel(cc, ar) + " · " + AppLocale.trCityName(place.substringBefore(",").trim(), ar),
-            16f,
+            14f,
             palette.subText
         ).apply {
             maxLines = 1
@@ -994,7 +997,7 @@ class HolidayCalendarController(
         }
         val dispMonth = gregMonthName(viewMonth, ar)
         mCol.addView(makeLabel(context, dispMonth + " " + viewYear, 18f, palette.text, bold = true).apply { gravity = Gravity.CENTER })
-        mCol.addView(makeLabel(context, hijriRange, 15f, palette.tealText, medium = true).apply { gravity = Gravity.CENTER })
+        mCol.addView(makeLabel(context, hijriRange, 14f, palette.tealText, medium = true).apply { gravity = Gravity.CENTER })
 
         val nextBox = LinearLayout(context).apply {
             gravity = Gravity.CENTER
@@ -1078,7 +1081,7 @@ class HolidayCalendarController(
         val zoomResetChip = makeLabel(
             context,
             if (calZoom > 1.04f) ((calZoom * 100f).roundToInt()).toString() + zoomResetSuffix else zoomPinchHint,
-            12f,
+            13.5f,
             if (calZoom > 1.04f) palette.tealText else palette.mutedText,
             bold = (calZoom > 1.04f),
             mono = (calZoom > 1.04f)
@@ -1119,9 +1122,10 @@ class HolidayCalendarController(
             hdrRow.addView(makeLabel(
                 context,
                 weekdayShort(idx, ar),
-                10.5f,
+                12.5f,
                 if (idx == 5) palette.tealText else palette.mutedText,
-                bold = true
+                bold = true,
+                maxFontScale = 1.15f
             ).apply {
                 gravity = Gravity.CENTER
                 includeFontPadding = false
@@ -1194,7 +1198,7 @@ class HolidayCalendarController(
             val dayBadge = TextView(context).apply {
                 text = day.toString()
                 textDirection = View.TEXT_DIRECTION_LTR
-                textSize = 12f * calZoom.coerceAtMost(1.45f)
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f * calZoom.coerceAtMost(1.45f))
                 typeface = Typeface.create("monospace", Typeface.BOLD)
                 setTextColor(
                     when {
@@ -1215,19 +1219,21 @@ class HolidayCalendarController(
             }
             dayBadgesList.add(dayBadge)
             topLine.addView(dayBadge, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            topLine.addView(makeLabel(context, h.day.toString(), 9.5f * calZoom.coerceAtMost(1.35f), palette.mutedText, medium = true).apply {
+            topLine.addView(makeLabel(context, h.day.toString(), 11.5f * calZoom.coerceAtMost(1.35f), palette.mutedText, medium = true, maxFontScale = 1.15f).apply {
                 includeFontPadding = false
                 gravity = Gravity.END
                 maxLines = 1
+                letterSpacing = -0.02f
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             cell.addView(topLine)
 
             if (dayRems.isNotEmpty()) {
-                val pinTag = makeLabel(context, "* " + dayRems.first().title, 9.5f, palette.tealText, bold = true).apply {
+                val pinTag = makeLabel(context, "* " + dayRems.first().title, 11.5f, palette.tealText, bold = true, maxFontScale = 1.15f).apply {
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     includeFontPadding = false
+                    letterSpacing = -0.02f
                     setPadding(dp(context, 3), dp(context, 1), dp(context, 3), dp(context, 1))
                     background = roundBox(context, palette.tealSoft, 4, palette.tealBorder, 1)
                 }
@@ -1248,10 +1254,11 @@ class HolidayCalendarController(
                 } else {
                     if (palette.dark) Color.parseColor("#FDE68A") else Color.parseColor("#78350F")
                 }
-                val tag = makeLabel(context, AppLocale.trHolidayTitle(firstEv.name, ar), 9.8f, pillFg, bold = true).apply {
+                val tag = makeLabel(context, AppLocale.trHolidayTitle(firstEv.name, ar), 11.5f, pillFg, bold = true, maxFontScale = 1.15f).apply {
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     includeFontPadding = false
+                    letterSpacing = -0.02f
                     setPadding(dp(context, 3), dp(context, 1), dp(context, 3), dp(context, 1))
                     background = roundBox(context, pillFill, 4)
                 }
@@ -1283,7 +1290,7 @@ class HolidayCalendarController(
                     }
                 }
                 for (db in dayBadgesList) {
-                    db.textSize = 12f * calZoom.coerceAtMost(1.45f)
+                    db.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f * calZoom.coerceAtMost(1.45f))
                 }
                 if (calZoom > 1.04f) {
                     zoomResetChip.text = ((calZoom * 100f).roundToInt()).toString() + zoomResetSuffix
@@ -1345,7 +1352,7 @@ class HolidayCalendarController(
         }
         selLeft.addView(makeLabel(context, prettySel, 16f, palette.text, bold = true))
         if (selHijri.isNotEmpty()) {
-            selLeft.addView(makeLabel(context, selHijri, 15f, palette.tealText, medium = true).apply {
+            selLeft.addView(makeLabel(context, selHijri, 14f, palette.tealText, medium = true).apply {
                 setPadding(0, dp(context, 2), 0, 0)
             })
         }
@@ -1382,10 +1389,12 @@ class HolidayCalendarController(
             }
             val rTypeLabel = AppLocale.trReminderCategory(rem.category, ar)
             remCol.addView(makeLabel(context, rem.title, 15.5f, palette.text, bold = true))
-            remCol.addView(makeLabel(context, rTypeLabel + " · " + AppLocale.tr(ar, "Day-before Fajr & Maghrib", "تنبيه قبلها بيوم: الفجر والمغرب"), 13f, palette.tealText, medium = true))
+            remCol.addView(makeLabel(context, rTypeLabel + " · " + AppLocale.tr(ar, "Day-before Fajr & Maghrib", "تنبيه قبلها بيوم: الفجر والمغرب"), 14f, palette.tealText, medium = true).apply {
+                setLineSpacing(0f, 1.2f)
+            })
             remCard.addView(remCol)
 
-            val delBtn = makeLabel(context, AppLocale.tr(ar, "Remove", "حذف"), 13f, Color.parseColor("#BE123C"), bold = true).apply {
+            val delBtn = makeLabel(context, AppLocale.tr(ar, "Remove", "حذف"), 13.5f, Color.parseColor("#BE123C"), bold = true).apply {
                 setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
                 background = roundBox(context, palette.card, 8, palette.border, 1)
                 setOnClickListener {
@@ -1404,7 +1413,7 @@ class HolidayCalendarController(
             selBox.addView(makeLabel(
                 context,
                 AppLocale.tr(ar, "No holidays · Tap + Reminder to pin", "لا توجد مناسبات · اضغط تذكير للتثبيت"),
-                15.5f,
+                14f,
                 palette.mutedText
             ).apply { setPadding(0, dp(context, 6), 0, 0) })
         } else {
@@ -1433,16 +1442,17 @@ class HolidayCalendarController(
                 } else {
                     if (palette.dark) Color.parseColor("#FDE68A") else Color.parseColor("#92400E")
                 }
-                evCard.addView(makeLabel(context, if (ev.isVacation) AppLocale.tr(ar, "Vacation", "إجازة") else AppLocale.tr(ar, "Festival", "عيد"), 12f, badgeFg, bold = true).apply {
+                evCard.addView(makeLabel(context, if (ev.isVacation) AppLocale.tr(ar, "Vacation", "إجازة") else AppLocale.tr(ar, "Festival", "عيد"), 13.5f, badgeFg, bold = true, maxFontScale = 1.2f).apply {
                     setPadding(dp(context, 7), dp(context, 4), dp(context, 7), dp(context, 4))
                     background = roundBox(context, badgeBg, 8)
                 })
                 val pinChip = makeLabel(
                     context,
                     if (existingPinned != null) AppLocale.tr(ar, "Pinned", "مثبّت") else AppLocale.tr(ar, "Pin", "تثبيت"),
-                    12.5f,
+                    13.5f,
                     if (existingPinned != null) Color.WHITE else palette.text,
-                    bold = true
+                    bold = true,
+                    maxFontScale = 1.2f
                 ).apply {
                     setPadding(dp(context, 9), dp(context, 4), dp(context, 9), dp(context, 4))
                     background = roundBox(
@@ -1666,9 +1676,10 @@ class HolidaysFestivalsListController(
         val upcomingBadge = makeLabel(
             context,
             AppLocale.tr(ar, upcoming.size.toString() + " upcoming", upcoming.size.toString() + " مناسبة قادمة"),
-            12.5f,
+            13f,
             palette.tealText,
-            bold = true
+            bold = true,
+            maxFontScale = 1.2f
         ).apply {
             setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
             background = roundBox(context, palette.tealSoft, 10, palette.tealBorder, 1)
@@ -1774,8 +1785,8 @@ class HolidaysFestivalsListController(
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
                     background = roundBox(context, badgeBg, 10, badgeBorder, 1)
-                    addView(makeLabel(context, AppLocale.formatMonthShort(mIdx, ar), 10f, badgeFg, bold = true).apply { gravity = Gravity.CENTER })
-                    addView(makeLabel(context, dNum.toString(), 15f, badgeFg, bold = true).apply { gravity = Gravity.CENTER })
+                    addView(makeLabel(context, AppLocale.formatMonthShort(mIdx, ar), 12f, badgeFg, bold = true, maxFontScale = 1.15f).apply { gravity = Gravity.CENTER })
+                    addView(makeLabel(context, dNum.toString(), 15.5f, badgeFg, bold = true, maxFontScale = 1.15f).apply { gravity = Gravity.CENTER })
                 }
                 row.addView(dateSquare, LinearLayout.LayoutParams(dp(context, 46), dp(context, 46)).apply { marginEnd = dp(context, 10) })
 
@@ -1787,7 +1798,7 @@ class HolidaysFestivalsListController(
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
-                tagRow.addView(makeLabel(context, cdText, 11.5f, palette.tealHeading, bold = true).apply {
+                tagRow.addView(makeLabel(context, cdText, 13.5f, palette.tealHeading, bold = true, maxFontScale = 1.2f).apply {
                     setPadding(dp(context, 6), dp(context, 2), dp(context, 6), dp(context, 2))
                     background = roundBox(context, palette.tealSoft, 6)
                 })
@@ -1796,7 +1807,7 @@ class HolidaysFestivalsListController(
                 } else {
                     if (palette.dark) Color.argb(60, 245, 158, 11) else Color.argb(38, 245, 158, 11)
                 }
-                tagRow.addView(makeLabel(context, AppLocale.trHolidayTitle(ev.category, ar), 11.5f, badgeFg, bold = true).apply {
+                tagRow.addView(makeLabel(context, AppLocale.trHolidayTitle(ev.category, ar), 13.5f, badgeFg, bold = true, maxFontScale = 1.2f).apply {
                     setPadding(dp(context, 6), dp(context, 2), dp(context, 6), dp(context, 2))
                     background = roundBox(context, catBg, 6)
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -1804,12 +1815,12 @@ class HolidaysFestivalsListController(
                 })
                 midCol.addView(tagRow)
 
-                midCol.addView(makeLabel(context, locTitle, 15.5f, palette.text, bold = true).apply {
+                midCol.addView(makeLabel(context, locTitle, 16f, palette.text, bold = true).apply {
                     setPadding(0, dp(context, 4), 0, dp(context, 2))
                 })
                 val locSub = AppLocale.trHolidaySubtitle(ev.name, ev.localName, ar)
                 if (locSub.isNotEmpty() && locSub != locTitle) {
-                    midCol.addView(makeLabel(context, locSub, 13f, palette.subText).apply {
+                    midCol.addView(makeLabel(context, locSub, 13.5f, palette.subText).apply {
                         setPadding(0, 0, 0, dp(context, 2))
                     })
                 }
@@ -1850,9 +1861,10 @@ class HolidaysFestivalsListController(
                     addView(makeLabel(
                         context,
                         if (existingPin != null) AppLocale.tr(ar, "Pinned", "مثبّت") else AppLocale.tr(ar, "Pin", "تثبيت"),
-                        12f,
+                        13.5f,
                         if (existingPin != null) Color.WHITE else palette.text,
-                        bold = true
+                        bold = true,
+                        maxFontScale = 1.2f
                     ))
                 }
                 row.addView(pinChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -1941,7 +1953,7 @@ class QuranReaderController(
 
     private fun scheduleAutoFade() {
         uiHandler.removeCallbacks(autoFadeRunnable)
-        uiHandler.postDelayed(autoFadeRunnable, 2800L)
+        uiHandler.postDelayed(autoFadeRunnable, 10000L)
     }
 
     private fun setBarsVisible(visible: Boolean) {
@@ -2110,8 +2122,8 @@ class QuranReaderController(
     fun createView(palette: AppPalette): View {
         ensureLoaded()
         barsVisible = true
-        isLandscape = true
-        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        isLandscape = (activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         val ar = AppLocale.isAr(activity)
         val arScript = ar || AppLocale.isArScript()
 
@@ -2149,6 +2161,7 @@ class QuranReaderController(
             layoutDirection = dirMode
             setBackgroundColor(darkHeader)
             setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8))
+            setOnClickListener { scheduleAutoFade() }
         }.also { topHeaderView = it }
 
         val brandLine = LinearLayout(activity).apply {
@@ -2170,13 +2183,13 @@ class QuranReaderController(
         hTitleRow.addView(makeLabel(activity, AppLocale.tr(ar, "Noble Quran", "القرآن الكريم"), 16f, Color.WHITE, bold = true).apply {
             setPadding(dp(activity, 4), 0, dp(activity, 6), 0)
         })
-        val sBadge = makeLabel(activity, if (arScript) "الفاتحة" else "Al-Fatihah · الفاتحة", 12.5f, Color.parseColor("#5EEAD4"), bold = true).apply {
+        val sBadge = makeLabel(activity, if (arScript) "الفاتحة" else "Al-Fatihah · الفاتحة", 14f, Color.parseColor("#5EEAD4"), bold = true, maxFontScale = 1.15f).apply {
             setPadding(dp(activity, 7), dp(activity, 2), dp(activity, 7), dp(activity, 2))
             background = roundBox(activity, Color.parseColor("#0B2E2B"), 8, Color.parseColor("#115E59"), 1)
         }.also { surahTitleHeaderTv = it }
         hTitleRow.addView(sBadge)
         hCol.addView(hTitleRow)
-        val subTv = makeLabel(activity, AppLocale.formatQuranSub(1, 1, ar), 13f, Color.parseColor("#94A3B8")).also { subtitleHeaderTv = it }
+        val subTv = makeLabel(activity, AppLocale.formatQuranSub(1, 1, ar), 14f, Color.parseColor("#94A3B8"), maxFontScale = 1.15f).also { subtitleHeaderTv = it }
         hCol.addView(subTv)
         brandLine.addView(hCol)
 
@@ -2202,6 +2215,7 @@ class QuranReaderController(
         val ctrlScroll = HorizontalScrollView(activity).apply {
             isHorizontalScrollBarEnabled = false
             setPadding(0, dp(activity, 8), 0, 0)
+            setOnTouchListener { _, _ -> scheduleAutoFade(); false }
         }
         val ctrlRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2213,14 +2227,14 @@ class QuranReaderController(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(activity, 10), 0, dp(activity, 10), 0)
             background = roundBox(activity, darkBtn, 10, darkBorder, 1)
-            setOnClickListener { openIndexDialog(palette) }
+            setOnClickListener { scheduleAutoFade(); openIndexDialog(palette) }
             addView(VectorIconView(activity, "list", tealAccent, 2f), LinearLayout.LayoutParams(dp(activity, 14), dp(activity, 14)).apply { marginEnd = dp(activity, 5) })
-            addView(makeLabel(activity, AppLocale.tr(ar, "Index", "الفهرس"), 13.5f, Color.WHITE, bold = true))
+            addView(makeLabel(activity, AppLocale.tr(ar, "Index", "الفهرس"), 14.5f, Color.WHITE, bold = true))
         }
         ctrlRow.addView(indexBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(activity, 34)).apply { marginEnd = dp(activity, 6) })
 
         val sIcon = VectorIconView(activity, "bookmark", Color.parseColor("#FBBF24"), 2f).also { stopToolbarIcon = it }
-        val sLbl = makeLabel(activity, AppLocale.tr(ar, "Stop Sign", "علامة الوقف"), 13.5f, Color.WHITE, bold = true).also { stopToolbarLabel = it }
+        val sLbl = makeLabel(activity, AppLocale.tr(ar, "Stop Sign", "علامة الوقف"), 14.5f, Color.WHITE, bold = true).also { stopToolbarLabel = it }
         val stopBtn = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -2241,20 +2255,21 @@ class QuranReaderController(
                 } else {
                     saveStopSign(currentPage, sNum, aNum)
                 }
+                scheduleAutoFade()
             }
             addView(sIcon, LinearLayout.LayoutParams(dp(activity, 14), dp(activity, 14)).apply { marginEnd = dp(activity, 5) })
             addView(sLbl)
         }.also { stopToolbarBtn = it }
         ctrlRow.addView(stopBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(activity, 34)).apply { marginEnd = dp(activity, 6) })
 
-        val gsLbl = makeLabel(activity, AppLocale.tr(ar, "Go p.1", "انتقال ص 1"), 13f, Color.parseColor("#FDE68A"), bold = true).also { goStopLabel = it }
+        val gsLbl = makeLabel(activity, AppLocale.tr(ar, "Go p.1", "انتقال ص 1"), 14.5f, Color.parseColor("#FDE68A"), bold = true).also { goStopLabel = it }
         val gsBtn = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
             setPadding(dp(activity, 9), 0, dp(activity, 9), 0)
             background = roundBox(activity, Color.parseColor("#2A1D09"), 10, Color.parseColor("#D97706"), 1)
-            setOnClickListener { readStopSign()?.let { goToPage(it.first) } }
+            setOnClickListener { readStopSign()?.let { goToPage(it.first) }; scheduleAutoFade() }
             addView(VectorIconView(activity, "bookmark_filled", Color.parseColor("#FBBF24"), 2f), LinearLayout.LayoutParams(dp(activity, 13), dp(activity, 13)).apply { marginEnd = dp(activity, 4) })
             addView(gsLbl)
         }.also { goStopBtn = it }
@@ -2273,12 +2288,13 @@ class QuranReaderController(
             "night" to AppLocale.tr(ar, "Night", "ليلي")
         )
         for ((tKey, tName) in themeOpts) {
-            val tb = makeLabel(activity, tName, 13f, Color.WHITE, bold = true).apply {
+            val tb = makeLabel(activity, tName, 14.5f, Color.WHITE, bold = true).apply {
                 setPadding(dp(activity, 8), dp(activity, 4), dp(activity, 8), dp(activity, 4))
                 setOnClickListener {
                     paperTheme = tKey
                     prefs.edit().putString("paper_theme", paperTheme).apply()
                     renderPage(currentPage)
+                    scheduleAutoFade()
                 }
             }
             themeBtns[tKey] = tb
@@ -2293,23 +2309,25 @@ class QuranReaderController(
             setPadding(dp(activity, 4), dp(activity, 2), dp(activity, 4), dp(activity, 2))
             background = roundBox(activity, darkBtn, 10, darkBorder, 1)
         }
-        val zOut = makeLabel(activity, "A-", 13.5f, Color.parseColor("#CBD5E1"), bold = true).apply {
+        val zOut = makeLabel(activity, "A-", 14.5f, Color.parseColor("#CBD5E1"), bold = true).apply {
             setPadding(dp(activity, 8), dp(activity, 4), dp(activity, 8), dp(activity, 4))
             setOnClickListener {
                 zoomScale = (zoomScale - 0.15f).coerceAtLeast(0.75f)
                 prefs.edit().putFloat("zoom_scale", zoomScale).apply()
                 renderPage(currentPage)
+                scheduleAutoFade()
             }
         }
-        val zLbl = makeLabel(activity, "100%", 13f, tealAccent, bold = true, mono = true).apply {
+        val zLbl = makeLabel(activity, "100%", 13.5f, tealAccent, bold = true, mono = true).apply {
             setPadding(dp(activity, 4), 0, dp(activity, 4), 0)
         }.also { zoomLabelTv = it }
-        val zIn = makeLabel(activity, "A+", 13.5f, Color.parseColor("#CBD5E1"), bold = true).apply {
+        val zIn = makeLabel(activity, "A+", 14.5f, Color.parseColor("#CBD5E1"), bold = true).apply {
             setPadding(dp(activity, 8), dp(activity, 4), dp(activity, 8), dp(activity, 4))
             setOnClickListener {
                 zoomScale = (zoomScale + 0.15f).coerceAtMost(2.8f)
                 prefs.edit().putFloat("zoom_scale", zoomScale).apply()
                 renderPage(currentPage)
+                scheduleAutoFade()
             }
         }
         zoomPill.addView(zOut)
@@ -2356,7 +2374,7 @@ class QuranReaderController(
         val landLbl = makeLabel(
             activity,
             if (isLandscape) AppLocale.tr(ar, "Portrait", "عمودي") else AppLocale.tr(ar, "Rotate", "تدوير"),
-            13f,
+            14.5f,
             Color.parseColor("#5EEAD4"),
             bold = true
         )
@@ -2373,6 +2391,7 @@ class QuranReaderController(
                 } else {
                     ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 }
+                scheduleAutoFade()
             }
             addView(VectorIconView(activity, "maximize", tealAccent, 2f), LinearLayout.LayoutParams(dp(activity, 13), dp(activity, 13)).apply { marginEnd = dp(activity, 4) })
             addView(landLbl)
@@ -2388,31 +2407,45 @@ class QuranReaderController(
         // Mushaf Paper Stage
         val paperStage = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
+            clipToPadding = false
+            clipChildren = false
             setPadding(dp(activity, 10), dp(activity, 10), dp(activity, 10), dp(activity, 10))
         }.also { paperStageView = it }
         val mCard = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
+            clipToPadding = false
+            clipChildren = false
             setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12), dp(activity, 14))
         }.also { mushafCard = it }
 
         // Metadata Top Row inside Paper Card (tap toggles immersive bars)
         val metaRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, dp(activity, 8))
             setOnClickListener { setBarsVisible(!barsVisible) }
         }
         val mJuz = makeLabel(activity, "الجزء ١", 14f, Color.parseColor("#78350F"), bold = true).also { metaJuzTv = it }
-        val mSurah = makeLabel(activity, "سورة الفاتحة", 16f, Color.parseColor("#78350F"), bold = true).apply {
+        val surahCenterWrap = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val mSurah = makeLabel(activity, "سورة الفاتحة", 16f, Color.parseColor("#78350F"), bold = true).apply {
+            gravity = Gravity.CENTER
         }.also { metaSurahTv = it }
-        val stopChip = makeLabel(activity, AppLocale.trStopHere(ar), 11.5f, Color.WHITE, bold = true).apply {
+        val stopChip = makeLabel(activity, AppLocale.trStopHere(ar), 13.5f, Color.WHITE, bold = true, maxFontScale = 1.15f).apply {
             visibility = View.GONE
             setPadding(dp(activity, 7), dp(activity, 2), dp(activity, 7), dp(activity, 2))
             background = roundBox(activity, Color.parseColor("#047857"), 8)
         }.also { metaStopChip = it }
+        surahCenterWrap.addView(mSurah)
+        surahCenterWrap.addView(stopChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = dp(activity, 6)
+        })
         val mPage = makeLabel(activity, "صفحة ١ (1)", 14f, Color.parseColor("#78350F"), bold = true, mono = true).apply {
             setPadding(dp(activity, 6), 0, dp(activity, 6), 0)
         }.also { metaPageTv = it }
@@ -2426,11 +2459,10 @@ class QuranReaderController(
         }.also { metaBmIcon = it }
 
         metaRow.addView(mJuz)
-        metaRow.addView(mSurah)
-        metaRow.addView(stopChip)
+        metaRow.addView(surahCenterWrap)
         metaRow.addView(mPage)
         metaRow.addView(bmBtn, LinearLayout.LayoutParams(dp(activity, 20), dp(activity, 20)))
-        mCard.addView(metaRow)
+        mCard.addView(metaRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         val mDiv = View(activity).apply {
             setBackgroundColor(Color.parseColor("#FDE68A"))
@@ -2441,17 +2473,20 @@ class QuranReaderController(
 
         val sContainer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
+            clipToPadding = false
+            clipChildren = false
         }.also { surahsContainer = it }
-        mCard.addView(sContainer)
+        mCard.addView(sContainer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        paperStage.addView(mCard)
+        paperStage.addView(mCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         lateinit var paperScrollRef: ScrollView
         val quranScaleDetector = ScaleGestureDetector(activity, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 zoomScale = (zoomScale * detector.scaleFactor).coerceIn(0.75f, 2.8f)
                 val sp = 38f * zoomScale
+                val effDp = if (!isLandscape && activity.resources.configuration.screenWidthDp < 520) (sp * 0.80f).coerceAtLeast(22f) else sp
                 for (tv in ayahTvList) {
-                    tv.textSize = sp
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, effDp)
                 }
                 zoomLabelTv?.text = ((zoomScale * 100f).roundToInt()).toString() + "%"
                 return true
@@ -2481,7 +2516,8 @@ class QuranReaderController(
 
         val paperScroll = ScrollView(activity).apply {
             isFillViewport = true
-            addView(paperStage)
+            clipToPadding = false
+            addView(paperStage, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
             setOnTouchListener { v, ev ->
                 if (ev.pointerCount >= 2) {
                     v.parent?.requestDisallowInterceptTouchEvent(true)
@@ -2510,6 +2546,7 @@ class QuranReaderController(
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(darkHeader)
             setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8))
+            setOnClickListener { scheduleAutoFade() }
         }.also { footerView = it }
         val prevBtn = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2573,7 +2610,7 @@ class QuranReaderController(
         footer.addView(nextBtn)
         studioRoot.addView(footer)
 
-        val toastPill = makeLabel(activity, "", 13f, Color.WHITE, bold = true).apply {
+        val toastPill = makeLabel(activity, "", 14f, Color.WHITE, bold = true).apply {
             visibility = View.GONE
             gravity = Gravity.CENTER
             setPadding(dp(activity, 14), dp(activity, 8), dp(activity, 14), dp(activity, 8))
@@ -2681,6 +2718,7 @@ class QuranReaderController(
         cardBorderColor = cardBorder
         zoomLabelTv?.text = ((zoomScale * 100f).roundToInt()).toString() + "%"
         val ayahFontSp = 38f * zoomScale
+        val effectiveAyahDp = if (!isLandscape && activity.resources.configuration.screenWidthDp < 520) (ayahFontSp * 0.80f).coerceAtLeast(22f) else ayahFontSp
 
         mushafCard?.background = if (barsVisible) {
             roundBox(activity, cardFill, 14, cardBorder, 2)
@@ -2787,11 +2825,14 @@ class QuranReaderController(
                 })
                 if (sNum != 1 && sNum != 9) {
                     val bismTv = makeLabel(activity, "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ", 24f * zoomScale.coerceIn(0.9f, 1.4f), bismColor, bold = true).apply {
+                        if (!isLandscape && activity.resources.configuration.screenWidthDp < 520) {
+                            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20f * zoomScale.coerceIn(0.9f, 1.4f))
+                        }
                         gravity = Gravity.CENTER
                         setLineSpacing(dp(activity, 8).toFloat(), 1.6f)
                         setPadding(0, 0, 0, dp(activity, 10))
                     }
-                    container.addView(bismTv)
+                    container.addView(bismTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
                 }
             }
 
@@ -2860,33 +2901,69 @@ class QuranReaderController(
             val aTv = TextView(activity).apply {
                 textDirection = View.TEXT_DIRECTION_RTL
                 gravity = Gravity.RIGHT
-                textSize = ayahFontSp
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, effectiveAyahDp)
                 typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    justificationMode = android.text.Layout.JUSTIFICATION_MODE_INTER_WORD
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    breakStrategy = android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY
+                    hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
                 }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    justificationMode = android.text.Layout.JUSTIFICATION_MODE_NONE
+                }
+                setHorizontallyScrolling(false)
+                maxLines = Int.MAX_VALUE
+                ellipsize = null
+                clipToPadding = false
                 setTextColor(ayahColor)
-                setLineSpacing(dp(activity, 8).toFloat(), 1.55f)
-                movementMethod = LinkMovementMethod.getInstance()
+                setLineSpacing(dp(activity, 10).toFloat(), 1.65f)
                 highlightColor = Color.TRANSPARENT
                 text = ssb
-                setPadding(0, 0, 0, dp(activity, 12))
+                setPadding(dp(activity, 8), dp(activity, 2), dp(activity, 8), dp(activity, 14))
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                val tv = this
+                val ayahTapDetector = GestureDetector(activity, object : GestureDetector.SimpleOnGestureListener() {
+                    override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                        val tvLayout = tv.layout
+                        if (tvLayout != null && tvLayout.lineCount > 0) {
+                            val localX = (e.x - tv.totalPaddingLeft + tv.scrollX).coerceIn(0f, (tv.width - tv.totalPaddingLeft - tv.totalPaddingRight).coerceAtLeast(1).toFloat())
+                            val localY = (e.y - tv.totalPaddingTop + tv.scrollY).toInt().coerceAtLeast(0)
+                            val line = tvLayout.getLineForVertical(localY).coerceIn(0, tvLayout.lineCount - 1)
+                            if (localX >= tvLayout.getLineLeft(line) - dp(activity, 10) && localX <= tvLayout.getLineRight(line) + dp(activity, 10)) {
+                                val offset = tvLayout.getOffsetForHorizontal(line, localX)
+                                val spans = ssb.getSpans(offset, offset, ClickableSpan::class.java)
+                                if (spans.isNotEmpty()) {
+                                    spans[0].onClick(tv)
+                                    return true
+                                }
+                            }
+                        }
+                        setBarsVisible(!barsVisible)
+                        return true
+                    }
+                    override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                        if (e1 == null) return false
+                        val dx = e2.x - e1.x
+                        val dy = e2.y - e1.y
+                        if (abs(dx) > dp(activity, 72) && abs(dx) > abs(dy) * 1.4f) {
+                            if (dx < 0) turnPage(1) else turnPage(-1)
+                            return true
+                        }
+                        return false
+                    }
+                })
                 setOnTouchListener { _, ev ->
                     if (ev.pointerCount >= 2) {
                         activePaperScroll?.requestDisallowInterceptTouchEvent(true)
                     }
                     activePinchDetector?.onTouchEvent(ev)
-                    if (activePinchDetector?.isInProgress == true) {
-                        true
-                    } else {
-                        activeTapDetector?.onTouchEvent(ev)
-                        false
+                    if (activePinchDetector?.isInProgress != true && ev.pointerCount < 2) {
+                        ayahTapDetector.onTouchEvent(ev)
                     }
+                    true
                 }
             }
             ayahTvList.add(aTv)
-            container.addView(aTv)
+            container.addView(aTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
     }
 
@@ -2931,7 +3008,7 @@ class QuranReaderController(
             }
         }
         mCol.addView(makeLabel(activity, AppLocale.tr(isAr, "Quran Index · فهرس القرآن الكريم", "فهرس القرآن الكريم"), 16f, Color.WHITE, bold = true))
-        mCol.addView(makeLabel(activity, AppLocale.tr(isAr, "114 Surahs · 30 Juz · Stop Reading Sign", "١١٤ سورة · ٣٠ جزءاً · علامة التوقف"), 11.5f, Color.parseColor("#94A3B8")))
+        mCol.addView(makeLabel(activity, AppLocale.tr(isAr, "114 Surahs · 30 Juz · Stop Reading Sign", "١١٤ سورة · ٣٠ جزءاً · علامة التوقف"), 14f, Color.parseColor("#94A3B8")))
         mHdr.addView(mCol)
 
         val idxThemeTrack = LinearLayout(activity).apply {
@@ -2954,7 +3031,7 @@ class QuranReaderController(
             }
         }
         for ((tKey, tName) in idxThemeOpts) {
-            val tb = makeLabel(activity, tName, 12f, Color.WHITE, bold = true).apply {
+            val tb = makeLabel(activity, tName, 14f, Color.WHITE, bold = true).apply {
                 setPadding(dp(activity, 8), dp(activity, 4), dp(activity, 8), dp(activity, 4))
                 setOnClickListener {
                     paperTheme = tKey
@@ -2985,9 +3062,9 @@ class QuranReaderController(
         wrap.addView(mHdr)
 
         val tabsRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-        val btnSurahs = TextView(activity).apply { text = AppLocale.tr(isAr, "Surahs (114)", "السور (١١٤)"); textSize = 12f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif", Typeface.BOLD); setPadding(0, dp(activity, 9), 0, dp(activity, 9)) }
-        val btnJuz = TextView(activity).apply { text = AppLocale.tr(isAr, "Juz (30)", "الأجزاء (٣٠)"); textSize = 12f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif", Typeface.BOLD); setPadding(0, dp(activity, 9), 0, dp(activity, 9)) }
-        val btnBm = TextView(activity).apply { text = AppLocale.tr(isAr, "Stop & Marks", "العلامات"); textSize = 12f; gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif", Typeface.BOLD); setPadding(0, dp(activity, 9), 0, dp(activity, 9)) }
+        val btnSurahs = makeLabel(activity, AppLocale.tr(isAr, "Surahs (114)", "السور (١١٤)"), 14f, Color.WHITE, bold = true, maxFontScale = 1.15f).apply { gravity = Gravity.CENTER; setPadding(0, dp(activity, 9), 0, dp(activity, 9)) }
+        val btnJuz = makeLabel(activity, AppLocale.tr(isAr, "Juz (30)", "الأجزاء (٣٠)"), 14f, Color.WHITE, bold = true, maxFontScale = 1.15f).apply { gravity = Gravity.CENTER; setPadding(0, dp(activity, 9), 0, dp(activity, 9)) }
+        val btnBm = makeLabel(activity, AppLocale.tr(isAr, "Stop & Marks", "العلامات"), 14f, Color.WHITE, bold = true, maxFontScale = 1.15f).apply { gravity = Gravity.CENTER; setPadding(0, dp(activity, 9), 0, dp(activity, 9)) }
         tabsRow.addView(btnSurahs, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(activity, 6) })
         tabsRow.addView(btnJuz, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(activity, 6) })
         tabsRow.addView(btnBm, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -2997,7 +3074,7 @@ class QuranReaderController(
             hint = AppLocale.tr(isAr, "Search Surah name or #", "ابحث باسم السورة أو رقمها")
             setHintTextColor(Color.parseColor("#94A3B8"))
             setTextColor(Color.WHITE)
-            textSize = 13f
+            textSize = 15.5f
             setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), dp(activity, 8))
             background = roundBox(activity, darkRowBg, 10, darkBorder, 1)
         }
@@ -3055,7 +3132,7 @@ class QuranReaderController(
                     emptyCol.addView(makeLabel(
                         activity,
                         AppLocale.tr(isAr, "Clear search", "مسح البحث"),
-                        13f,
+                        14f,
                         tealBright,
                         bold = true
                     ).apply {
@@ -3090,7 +3167,7 @@ class QuranReaderController(
                                     dialog.dismiss()
                                 }
                             }
-                            val numSq = makeLabel(activity, num.toString(), 12f, tealBright, bold = true, mono = true).apply {
+                            val numSq = makeLabel(activity, num.toString(), 13.5f, tealBright, bold = true, mono = true).apply {
                                 gravity = Gravity.CENTER
                                 background = roundBox(activity, Color.parseColor("#0F172A"), 10, darkBorder, 1)
                             }
@@ -3101,7 +3178,7 @@ class QuranReaderController(
                                     marginEnd = dp(activity, 6)
                                 }
                             }
-                            mid.addView(makeLabel(activity, if (isArScript) arName else enName, 14.5f, Color.WHITE, bold = true).apply {
+                            mid.addView(makeLabel(activity, if (isArScript) arName else enName, 15f, Color.WHITE, bold = true).apply {
                                 maxLines = 1
                                 ellipsize = TextUtils.TruncateAt.END
                             })
@@ -3110,9 +3187,9 @@ class QuranReaderController(
                             } else {
                                 ac.toString() + AppLocale.tr(isAr, " Ayahs · Page ", " آية · صفحة ") + pg
                             }
-                            mid.addView(makeLabel(activity, pgMeta, 11.5f, Color.parseColor("#94A3B8")))
+                            mid.addView(makeLabel(activity, pgMeta, 14f, Color.parseColor("#94A3B8")))
                             row.addView(mid)
-                            row.addView(makeLabel(activity, if (isArScript) enName else arName, if (isArScript) 12.5f else 15.5f, Color.parseColor("#FDE68A"), bold = true))
+                            row.addView(makeLabel(activity, if (isArScript) enName else arName, if (isArScript) 13f else 16f, Color.parseColor("#FDE68A"), bold = true))
                             gridRow.addView(row, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                                 if (cols > 1 && cIdx == 0) marginEnd = dp(activity, 6)
                             })
@@ -3160,20 +3237,20 @@ class QuranReaderController(
                     jTopRow.addView(makeLabel(
                         activity,
                         if (isArScript) "الجزء " + toArabicNum(jNum) else AppLocale.tr(isAr, "Juz " + jNum, "جزء " + jNum),
-                        12.5f,
+                        14f,
                         tealBright,
                         bold = true
                     ).apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) })
                     if (!isArScript) {
-                        jTopRow.addView(makeLabel(activity, "الجزء " + toArabicNum(jNum), 13f, Color.parseColor("#FDE68A"), bold = true))
+                        jTopRow.addView(makeLabel(activity, "الجزء " + toArabicNum(jNum), 14f, Color.parseColor("#FDE68A"), bold = true))
                     }
                     cell.addView(jTopRow)
-                    cell.addView(makeLabel(activity, startLabel, 11.5f, Color.parseColor("#CBD5E1")).apply {
+                    cell.addView(makeLabel(activity, startLabel, 13.5f, Color.parseColor("#CBD5E1")).apply {
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                         setPadding(0, dp(activity, 3), 0, 0)
                     })
-                    cell.addView(makeLabel(activity, if (isArScript) "ص " + pg else AppLocale.tr(isAr, "Page " + pg, "صفحة " + pg), 11f, Color.parseColor("#94A3B8")).apply {
+                    cell.addView(makeLabel(activity, if (isArScript) "ص " + pg else AppLocale.tr(isAr, "Page " + pg, "صفحة " + pg), 13.5f, Color.parseColor("#94A3B8")).apply {
                         setPadding(0, dp(activity, 2), 0, 0)
                     })
                     gridRow.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -3197,7 +3274,7 @@ class QuranReaderController(
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12), dp(activity, 12))
                     background = roundBox(activity, Color.parseColor("#063329"), 14, Color.parseColor("#059669"), 1)
-                    addView(makeLabel(activity, AppLocale.tr(isAr, "STOP READING SIGN · علامة التوقف", "علامة التوقف للقراءة"), 11f, Color.parseColor("#6EE7B7"), bold = true))
+                    addView(makeLabel(activity, AppLocale.tr(isAr, "STOP READING SIGN · علامة التوقف", "علامة التوقف للقراءة"), 13.5f, Color.parseColor("#6EE7B7"), bold = true))
                     addView(makeLabel(
                         activity,
                         if (stop != null) {
@@ -3205,7 +3282,7 @@ class QuranReaderController(
                         } else {
                             AppLocale.tr(isAr, "No Stop Sign saved yet (tap any verse on a page).", "لم تُحفظ علامة وقف بعد (اضغط على أي آية).")
                         },
-                        13.5f,
+                        14f,
                         Color.WHITE,
                         bold = true
                     ).apply { setPadding(0, dp(activity, 4), 0, dp(activity, 10)) })
@@ -3218,7 +3295,7 @@ class QuranReaderController(
                         val resumeBtn = Button(activity).apply {
                             text = AppLocale.tr(isAr, "Resume Reading", "متابعة القراءة")
                             isAllCaps = false
-                            textSize = 12.5f
+                            textSize = 14f
                             setTextColor(Color.WHITE)
                             background = roundBox(activity, Color.parseColor("#047857"), 10)
                             setOnClickListener { goToPage(stop.first); dialog.dismiss() }
@@ -3242,7 +3319,7 @@ class QuranReaderController(
                         val markPgBtn = Button(activity).apply {
                             text = AppLocale.tr(isAr, "Mark Page", "حفظ موضع القراءة")
                             isAllCaps = false
-                            textSize = 12.5f
+                            textSize = 14f
                             setTextColor(Color.WHITE)
                             background = roundBox(activity, tealSolid, 10)
                             setOnClickListener {
@@ -3274,7 +3351,7 @@ class QuranReaderController(
                     makeLabel(
                         activity,
                         AppLocale.tr(isAr, "Bookmarks", "الصفحات المحفوظة") + " (" + bms.size + ")",
-                        13.5f,
+                        14.5f,
                         Color.parseColor("#CBD5E1"),
                         bold = true
                     ).apply { layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
@@ -3286,7 +3363,7 @@ class QuranReaderController(
                     } else {
                         AppLocale.tr(isAr, "+ Bookmark Page " + currentPage, "+ حفظ صفحة " + currentPage)
                     },
-                    13f,
+                    14f,
                     tealBright,
                     bold = true
                 ).apply {
@@ -3306,7 +3383,7 @@ class QuranReaderController(
                         makeLabel(
                             activity,
                             AppLocale.tr(isAr, "No bookmarks saved", "لا توجد علامات محفوظة"),
-                            13f,
+                            14f,
                             Color.parseColor("#94A3B8")
                         ).apply { setPadding(0, dp(activity, 4), 0, dp(activity, 8)) }
                     )
@@ -3323,7 +3400,7 @@ class QuranReaderController(
                             val pgLabel = makeLabel(
                                 activity,
                                 if (isArScript) "ص " + pg else AppLocale.tr(isAr, "Page " + pg, "صفحة " + pg),
-                                13.5f,
+                                14.5f,
                                 Color.WHITE,
                                 bold = true
                             ).apply {

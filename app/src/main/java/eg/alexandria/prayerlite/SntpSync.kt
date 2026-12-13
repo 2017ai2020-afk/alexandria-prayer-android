@@ -27,12 +27,45 @@ object SntpSync {
         val syncedOk: Boolean
     )
 
+    @Volatile private var cacheLoaded = false
+    @Volatile private var processBootCount = -1
+    @Volatile private var cachedSavedBoot = -1
+    @Volatile private var cachedAnchorUtc = 0L
+    @Volatile private var cachedAnchorElapsed = -1L
+    @Volatile private var cachedSyncedOk = false
+    @Volatile private var cachedSource = "Atomic NTP"
+    @Volatile private var cachedRtt = 0L
+    @Volatile private var cachedDrift = 0L
+
     private fun currentBootCount(context: Context): Int =
         runCatching {
             Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
         }.getOrDefault(-1)
 
+    private fun ensureLoaded(context: Context) {
+        if (cacheLoaded) return
+        synchronized(this) {
+            if (cacheLoaded) return
+            val appCtx = context.applicationContext
+            val prefs = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            processBootCount = currentBootCount(appCtx)
+            cachedAnchorUtc = prefs.getLong(KEY_ANCHOR_UTC, 0L)
+            cachedAnchorElapsed = prefs.getLong(KEY_ANCHOR_ELAPSED, -1L)
+            cachedSavedBoot = prefs.getInt(KEY_BOOT_COUNT, -1)
+            cachedSyncedOk = prefs.getBoolean(KEY_SYNCED, false)
+            cachedSource = prefs.getString(KEY_SOURCE, "Atomic NTP") ?: "Atomic NTP"
+            cachedRtt = prefs.getLong(KEY_RTT, 0L)
+            cachedDrift = prefs.getLong(KEY_DRIFT, 0L)
+            cacheLoaded = true
+        }
+    }
+
     fun clearAnchor(context: Context) {
+        synchronized(this) {
+            cachedAnchorElapsed = -1L
+            cachedSyncedOk = false
+            cacheLoaded = true
+        }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove(KEY_ANCHOR_ELAPSED)
             .putBoolean(KEY_SYNCED, false)
@@ -49,10 +82,22 @@ object SntpSync {
         val wallNow = System.currentTimeMillis()
         if (sample != null) {
             val drift = wallNow - sample.utcMs
+            val bootNow = if (processBootCount != -1) processBootCount else currentBootCount(context)
+            synchronized(this) {
+                processBootCount = bootNow
+                cachedSavedBoot = bootNow
+                cachedAnchorUtc = sample.utcMs
+                cachedAnchorElapsed = elapsed
+                cachedSource = sample.source
+                cachedRtt = sample.rttMs
+                cachedDrift = drift
+                cachedSyncedOk = true
+                cacheLoaded = true
+            }
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putLong(KEY_ANCHOR_UTC, sample.utcMs)
                 .putLong(KEY_ANCHOR_ELAPSED, elapsed)
-                .putInt(KEY_BOOT_COUNT, currentBootCount(context))
+                .putInt(KEY_BOOT_COUNT, bootNow)
                 .putString(KEY_SOURCE, sample.source)
                 .putLong(KEY_RTT, sample.rttMs)
                 .putLong(KEY_DRIFT, drift)
@@ -64,48 +109,35 @@ object SntpSync {
     }
 
     fun needsWeeklySync(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val anchorUtc = prefs.getLong(KEY_ANCHOR_UTC, 0L)
-        val anchorElapsed = prefs.getLong(KEY_ANCHOR_ELAPSED, -1L)
-        val savedBoot = prefs.getInt(KEY_BOOT_COUNT, -1)
-        val nowBoot = currentBootCount(context)
-        val ok = prefs.getBoolean(KEY_SYNCED, false) &&
-            anchorUtc > 0L &&
-            anchorElapsed >= 0L &&
-            (savedBoot == -1 || nowBoot == savedBoot)
+        ensureLoaded(context)
+        val ok = cachedSyncedOk &&
+            cachedAnchorUtc > 0L &&
+            cachedAnchorElapsed >= 0L &&
+            (cachedSavedBoot == -1 || processBootCount == cachedSavedBoot)
         if (!ok) return true
-        val delta = SystemClock.elapsedRealtime() - anchorElapsed
+        val delta = SystemClock.elapsedRealtime() - cachedAnchorElapsed
         return delta < 0L || delta >= 7L * 24L * 3600_000L
     }
 
     fun currentSyncInfo(context: Context): SyncInfo {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val anchorUtc = prefs.getLong(KEY_ANCHOR_UTC, 0L)
-        val anchorElapsed = prefs.getLong(KEY_ANCHOR_ELAPSED, -1L)
-        val savedBoot = prefs.getInt(KEY_BOOT_COUNT, -1)
-        val nowBoot = currentBootCount(context)
-        val ok = prefs.getBoolean(KEY_SYNCED, false) &&
-            anchorUtc > 0L &&
-            anchorElapsed >= 0L &&
-            (savedBoot == -1 || nowBoot == savedBoot)
+        ensureLoaded(context)
+        val ok = cachedSyncedOk &&
+            cachedAnchorUtc > 0L &&
+            cachedAnchorElapsed >= 0L &&
+            (cachedSavedBoot == -1 || processBootCount == cachedSavedBoot)
         val nowMs = exactInternetNowMs(context)
-        val source = if (ok) {
-            prefs.getString(KEY_SOURCE, "Atomic NTP") ?: "Atomic NTP"
-        } else {
-            "Device clock"
-        }
-        val rtt = if (ok) prefs.getLong(KEY_RTT, 0L) else 0L
-        val drift = if (ok) prefs.getLong(KEY_DRIFT, 0L) else 0L
+        val source = if (ok) cachedSource else "Device clock"
+        val rtt = if (ok) cachedRtt else 0L
+        val drift = if (ok) cachedDrift else 0L
         return SyncInfo(nowMs, source, rtt, drift, ok)
     }
 
     fun exactInternetNowMs(context: Context): Long {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val anchorUtc = prefs.getLong(KEY_ANCHOR_UTC, 0L)
-        val anchorElapsed = prefs.getLong(KEY_ANCHOR_ELAPSED, -1L)
-        val savedBoot = prefs.getInt(KEY_BOOT_COUNT, -1)
-        val nowBoot = currentBootCount(context)
-        if (anchorUtc == 0L || anchorElapsed < 0L || (savedBoot != -1 && nowBoot != savedBoot)) {
+        ensureLoaded(context)
+        val anchorUtc = cachedAnchorUtc
+        val anchorElapsed = cachedAnchorElapsed
+        val savedBoot = cachedSavedBoot
+        if (anchorUtc == 0L || anchorElapsed < 0L || (savedBoot != -1 && processBootCount != savedBoot)) {
             return System.currentTimeMillis()
         }
         val delta = SystemClock.elapsedRealtime() - anchorElapsed
@@ -116,12 +148,13 @@ object SntpSync {
 
     private fun queryBestAtomicNtp(): NtpSample? {
         val hosts = listOf("time.nist.gov", "time.cloudflare.com", "time.google.com")
-        val samples = hosts.mapNotNull { queryNtpHost(it) }
-        if (samples.isEmpty()) return null
-        return samples.sortedWith(
-            compareBy<NtpSample> { if (it.stratum == 1 && it.rttMs < 350L) 0 else 1 }
-                .thenBy { it.rttMs }
-        ).first()
+        var best: NtpSample? = null
+        for (host in hosts) {
+            val s = queryNtpHost(host) ?: continue
+            if (s.stratum == 1 && s.rttMs < 400L) return s
+            if (best == null || s.rttMs < best.rttMs) best = s
+        }
+        return best
     }
 
     private fun queryNtpHost(host: String): NtpSample? = runCatching<NtpSample?> {

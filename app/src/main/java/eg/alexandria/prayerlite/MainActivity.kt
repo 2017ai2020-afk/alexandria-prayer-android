@@ -44,6 +44,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.Window
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -109,12 +110,23 @@ class MainActivity : Activity(), SensorEventListener {
     private var sensorsRegistered = false
     private var accelReading = FloatArray(3)
     private var magReading = FloatArray(3)
+    private val compassRotMatrix = FloatArray(9)
+    private val compassOrientation = FloatArray(3)
     private var hasAccel = false
     private var hasMag = false
     private var smoothedHeading = 0f
     private var lastCompassEmitMs = 0L
+    private var lastCompassUiHeading = -999f
     private var compassLowAcc = false
     private var compassAvailable = true
+
+    private var cachedDeclinationKey = ""
+    private var cachedDeclinationDeg = 0f
+    private var cachedQiblaMetaKey = ""
+    private var cachedQiblaDegVal: Float? = null
+    private var cachedQiblaLat = 0f
+    private var cachedQiblaLng = 0f
+    private var hasCachedQiblaCoords = false
 
     private var locationManager: LocationManager? = null
     private var activeGpsListener: LocationListener? = null
@@ -152,6 +164,20 @@ class MainActivity : Activity(), SensorEventListener {
     private var dhuhrArTv: TextView? = null
     private var scheduleListCard: LinearLayout? = null
 
+    // Schedule ticker caches to avoid per-second allocations & JSON reparses
+    private var cachedFmtKey = ""
+    private var cachedClockFmt: SimpleDateFormat? = null
+    private var cachedAmPmFmt: SimpleDateFormat? = null
+    private var cachedDateShortFmt: SimpleDateFormat? = null
+    private var cachedMinuteKey = -1L
+    private var cachedDateMetaStr = ""
+    private var cachedIsFri = false
+    private var cachedSrArmed = false
+    private var cachedSyncLineStr = ""
+    private var cachedNextTarget: AlexandriaSchedule.NextTarget? = null
+    private var cachedLeadMin = 15
+    private var scheduleCacheDirty = true
+
     // Live Qibla dynamic view references
     private var qiblaCompassView: QiblaCompassView? = null
     private var qiblaHeadingTv: TextView? = null
@@ -165,7 +191,9 @@ class MainActivity : Activity(), SensorEventListener {
             if (activeSection == "schedule") {
                 updateLiveScheduleViews()
             }
-            mainHandler.postDelayed(this, 1000L)
+            val nowMs = SntpSync.exactInternetNowMs(this@MainActivity)
+            val delayMs = (1000L - (nowMs % 1000L)).coerceIn(150L, 1000L)
+            mainHandler.postDelayed(this, delayMs)
         }
     }
 
@@ -215,6 +243,27 @@ class MainActivity : Activity(), SensorEventListener {
 
         rootFrame = FrameLayout(this).apply {
             fitsSystemWindows = true
+            setOnApplyWindowInsetsListener { v, insets ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val ins = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                    v.setPadding(ins.left, ins.top, ins.right, ins.bottom)
+                    WindowInsets.CONSUMED
+                } else {
+                    @Suppress("DEPRECATION")
+                    val cut = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) insets.displayCutout else null
+                    @Suppress("DEPRECATION")
+                    val l = maxOf(insets.systemWindowInsetLeft, cut?.safeInsetLeft ?: 0)
+                    @Suppress("DEPRECATION")
+                    val t = maxOf(insets.systemWindowInsetTop, cut?.safeInsetTop ?: 0)
+                    @Suppress("DEPRECATION")
+                    val r = maxOf(insets.systemWindowInsetRight, cut?.safeInsetRight ?: 0)
+                    @Suppress("DEPRECATION")
+                    val b = maxOf(insets.systemWindowInsetBottom, cut?.safeInsetBottom ?: 0)
+                    v.setPadding(l, t, r, b)
+                    @Suppress("DEPRECATION")
+                    insets.consumeSystemWindowInsets()
+                }
+            }
         }
         rootScaffold = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -253,45 +302,54 @@ class MainActivity : Activity(), SensorEventListener {
             runCatching {
                 val nowMs = SntpSync.exactInternetNowMs(this@MainActivity)
                 AlexandriaSchedule.ensureDefaultSchedule(this@MainActivity, nowMs)
-                val wifiOnly = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
-                    .getBoolean("wifi_only", true)
-                if (isOnWifi() || !wifiOnly) {
-                    val info = if (SntpSync.needsWeeklySync(this@MainActivity)) {
-                        SntpSync.syncNowWithInfo(this@MainActivity)
-                    } else {
-                        SntpSync.currentSyncInfo(this@MainActivity)
-                    }
-                    AlexandriaSchedule.syncWeek(this@MainActivity, info.utcMs, null, false)
-                    lastSyncedInfo = info
-                    val calPlace = AlexandriaSchedule.savedPlaceName(this@MainActivity)
-                    val calTz = AlexandriaSchedule.savedTimezone(this@MainActivity)
-                    val calCc = NativeHolidays.countryCode(calPlace, calTz)
-                    val calDk = AlexandriaSchedule.todayDateKey(this@MainActivity, info.utcMs)
-                    val calParts = calDk.split("-")
-                    val calHijri = if (calParts.size == 3) {
-                        NativeHolidays.hijriPartsForYmd(
-                            calParts[0].toInt(),
-                            calParts[1].toInt(),
-                            calParts[2].toInt(),
-                            false,
-                            calCc
-                        )
-                    } else null
-                    val maghribMs = AlexandriaSchedule.prayerTimestampForDate(this@MainActivity, calDk, "Maghrib")
-                    val afterMaghribDay29 = (calHijri?.day == 29) && (maghribMs != null && info.utcMs >= maghribMs)
-                    if (afterMaghribDay29 || calHijri?.day != 29) {
-                        NativeHolidays.syncCalendarAndMoonNow(
-                            this@MainActivity,
-                            calCc,
-                            calDk,
-                            force = afterMaghribDay29
-                        )
-                    }
-                }
                 AlarmScheduler.scheduleNext(this@MainActivity)
-                runOnUiThread { rebuildSectionBody() }
             }
         }
+
+        mainHandler.postDelayed({
+            thread(start = true) {
+                runCatching {
+                    val wifiOnly = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+                        .getBoolean("wifi_only", true)
+                    if (isOnWifi() || !wifiOnly) {
+                        val info = if (SntpSync.needsWeeklySync(this@MainActivity)) {
+                            SntpSync.syncNowWithInfo(this@MainActivity)
+                        } else {
+                            SntpSync.currentSyncInfo(this@MainActivity)
+                        }
+                        AlexandriaSchedule.syncWeek(this@MainActivity, info.utcMs, null, false)
+                        lastSyncedInfo = info
+                        val calPlace = AlexandriaSchedule.savedPlaceName(this@MainActivity)
+                        val calTz = AlexandriaSchedule.savedTimezone(this@MainActivity)
+                        val calCc = NativeHolidays.countryCode(calPlace, calTz)
+                        val calDk = AlexandriaSchedule.todayDateKey(this@MainActivity, info.utcMs)
+                        val calParts = calDk.split("-")
+                        val calHijri = if (calParts.size == 3) {
+                            NativeHolidays.hijriPartsForYmd(
+                                calParts[0].toInt(),
+                                calParts[1].toInt(),
+                                calParts[2].toInt(),
+                                false,
+                                calCc
+                            )
+                        } else null
+                        val maghribMs = AlexandriaSchedule.prayerTimestampForDate(this@MainActivity, calDk, "Maghrib")
+                        val afterMaghribDay29 = (calHijri?.day == 29) && (maghribMs != null && info.utcMs >= maghribMs)
+                        if (afterMaghribDay29 || calHijri?.day != 29) {
+                            NativeHolidays.syncCalendarAndMoonNow(
+                                this@MainActivity,
+                                calCc,
+                                calDk,
+                                force = afterMaghribDay29
+                            )
+                        }
+                        AlarmScheduler.scheduleNext(this@MainActivity)
+                        scheduleCacheDirty = true
+                        runOnUiThread { rebuildSectionBody() }
+                    }
+                }
+            }
+        }, if (skipSplash) 0L else 3200L)
     }
 
     private fun buildStartupSplashView(): LinearLayout {
@@ -429,6 +487,9 @@ class MainActivity : Activity(), SensorEventListener {
 
     override fun onResume() {
         super.onResume()
+        scheduleCacheDirty = true
+        cachedQiblaMetaKey = ""
+        lastCompassUiHeading = -999f
         val curSig = permissionSignature()
         if (lastPermSig.isNotEmpty() && curSig != lastPermSig) {
             lastPermSig = curSig
@@ -444,7 +505,9 @@ class MainActivity : Activity(), SensorEventListener {
         val waitingCity = pendingGpsSettingsCity
         if (waitingCity != null) {
             pendingGpsSettingsCity = null
-            if (locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true) {
+            if (locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true ||
+                locationManager?.isProviderEnabled(LocationManager.NETWORK_PROVIDER) == true
+            ) {
                 startSingleGpsFix(waitingCity)
             } else {
                 showQiblaError(AppLocale.tr(isAr(), "GPS off. Turn GPS on to set Qibla.", "GPS مغلق. فعّل الموقع لتحديد القبلة."))
@@ -455,6 +518,7 @@ class MainActivity : Activity(), SensorEventListener {
     override fun onPause() {
         mainHandler.removeCallbacks(tickRunnable)
         stopCompassSensors()
+        cancelActiveGps()
         TonePreviewPlayer.stop()
         playingPreviewKey = null
         super.onPause()
@@ -497,7 +561,7 @@ class MainActivity : Activity(), SensorEventListener {
             bottomMargin = dp(this@MainActivity, 14)
         })
         sheet.addView(makeLabel(this, title, 18f, pal.text, bold = true))
-        sheet.addView(makeLabel(this, bodyText, 16f, pal.subText).apply {
+        sheet.addView(makeLabel(this, bodyText, 15f, pal.subText).apply {
             setLineSpacing(0f, 1.25f)
             setPadding(0, dp(this@MainActivity, 8), 0, dp(this@MainActivity, 16))
         })
@@ -566,8 +630,8 @@ class MainActivity : Activity(), SensorEventListener {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
-            col.addView(makeLabel(this, title, 16f, pal.text, bold = true))
-            col.addView(makeLabel(this, subtitle, 15f, pal.mutedText).apply {
+            col.addView(makeLabel(this, title, 15.5f, pal.text, bold = true))
+            col.addView(makeLabel(this, subtitle, 14f, pal.mutedText).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             })
@@ -642,7 +706,7 @@ class MainActivity : Activity(), SensorEventListener {
             }
         }
         hdrTextCol.addView(makeLabel(this, AppLocale.tr(ar, "Choose Language", "اختيار اللغة"), 17.5f, pal.text, bold = true))
-        hdrTextCol.addView(makeLabel(this, AppLocale.tr(ar, "The app will restart in the selected language", "سيعاد تشغيل التطبيق باللغة المحددة"), 12.5f, pal.mutedText))
+        hdrTextCol.addView(makeLabel(this, AppLocale.tr(ar, "The app will restart in the selected language", "سيعاد تشغيل التطبيق باللغة المحددة"), 13f, pal.mutedText))
         hdr.addView(hdrTextCol)
         val xBtn = LinearLayout(this).apply {
             gravity = Gravity.CENTER
@@ -695,7 +759,7 @@ class MainActivity : Activity(), SensorEventListener {
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                     })
-                    txtCol.addView(makeLabel(this, AppLocale.SUPPORTED_LANG_SUBTITLES[lCode] ?: lNative, 12f, pal.mutedText).apply {
+                    txtCol.addView(makeLabel(this, AppLocale.SUPPORTED_LANG_SUBTITLES[lCode] ?: lNative, 13f, pal.mutedText).apply {
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                     })
@@ -872,10 +936,12 @@ class MainActivity : Activity(), SensorEventListener {
             textStack.addView(TextView(this).apply {
                 text = AppLocale.tr(ar, "Get ready to pray", "استعد للصلاة")
                 isAllCaps = !arScript
-                textSize = if (arScript) 12.5f else 11f
+                val curFs = resources.configuration.fontScale.coerceAtLeast(1f)
+                val subSp = if (arScript) 13.5f else 11.5f
+                textSize = if (curFs > 1.15f) subSp * (1.15f / curFs) else subSp
                 setTextColor(pal.tealText)
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                letterSpacing = if (arScript) 0f else 0.12f
+                letterSpacing = if (arScript) 0f else 0.11f
                 includeFontPadding = false
                 setLineSpacing(0f, 1.0f)
                 setPadding(0, dp(this@MainActivity, 4), 0, 0)
@@ -954,7 +1020,7 @@ class MainActivity : Activity(), SensorEventListener {
                         VectorIconView(this@MainActivity, iconName, tint, 2.0f),
                         LinearLayout.LayoutParams(dp(this@MainActivity, 20), dp(this@MainActivity, 20))
                     )
-                    addView(makeLabel(this@MainActivity, label, 12f, tint, medium = !active, bold = active).apply {
+                    addView(makeLabel(this@MainActivity, label, 13f, tint, medium = !active, bold = active, maxFontScale = 1.15f).apply {
                         gravity = Gravity.CENTER
                         includeFontPadding = false
                         setPadding(0, dp(this@MainActivity, 3), 0, 0)
@@ -1025,6 +1091,7 @@ class MainActivity : Activity(), SensorEventListener {
     }
 
     private fun buildScheduleUi(pal: AppPalette) {
+        scheduleCacheDirty = true
         val ar = isAr()
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1059,12 +1126,13 @@ class MainActivity : Activity(), SensorEventListener {
         val dmTv = makeLabel(
             this,
             dateShortFmt.format(Date(nowMs)),
-            16f,
+            15.5f,
             pal.tealText,
-            bold = true
+            bold = true,
+            maxFontScale = 1.25f
         ).apply {
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+            maxLines = 2
+            setLineSpacing(0f, 1.15f)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 if (ar) {
                     marginStart = dp(this@MainActivity, 6)
@@ -1236,9 +1304,9 @@ class MainActivity : Activity(), SensorEventListener {
         clockHdrRow.addView(makeLabel(
             this,
             AppLocale.tr(ar, "Internet Clock", "ساعة الإنترنت"),
-            16f,
+            14f,
             pal.tealText,
-            medium = true
+            bold = true
         ).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
@@ -1252,13 +1320,14 @@ class MainActivity : Activity(), SensorEventListener {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             gravity = if (ar) (Gravity.BOTTOM or Gravity.RIGHT) else (Gravity.BOTTOM or Gravity.LEFT)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
-        val cdv = makeLabel(this, "--:--:--", 34f, pal.text, bold = true, mono = true).apply {
+        val cdv = makeLabel(this, "--:--:--", 36f, pal.text, bold = true, mono = true).apply {
             includeFontPadding = false
             textDirection = View.TEXT_DIRECTION_LTR
             letterSpacing = -0.02f
         }.also { clockDigitsTv = it }
-        val cpv = makeLabel(this, AppLocale.compactAmPm(false, ar), 16f, pal.mutedText, bold = true, mono = true).apply {
+        val cpv = makeLabel(this, AppLocale.compactAmPm(false, ar), 14f, pal.mutedText, bold = false, mono = true, medium = true).apply {
             includeFontPadding = false
             textDirection = View.TEXT_DIRECTION_LTR
             setPadding(dp(this@MainActivity, 6), 0, 0, dp(this@MainActivity, 3))
@@ -1267,9 +1336,12 @@ class MainActivity : Activity(), SensorEventListener {
         timeRow.addView(cpv)
         heroCard.addView(timeRow)
 
-        val cmv = makeLabel(this, buildCompactSyncLine(), 16f, pal.subText).apply {
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+        val cmv = makeLabel(this, buildCompactSyncLine(), 14.5f, pal.subText).apply {
+            maxLines = 2
+            setLineSpacing(0f, 1.25f)
+            textDirection = if (ar) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+            gravity = if (ar) Gravity.RIGHT else Gravity.LEFT
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 10))
         }.also { clockMetaTv = it }
         heroCard.addView(cmv)
@@ -1295,18 +1367,26 @@ class MainActivity : Activity(), SensorEventListener {
             layoutDirection = if (ar) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val cSub = makeLabel(this, AppLocale.tr(ar, "Next alarm", "المنبه القادم"), 16f, pal.subText, medium = true).apply {
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+        val cSub = makeLabel(this, AppLocale.tr(ar, "Next alarm", "المنبه القادم"), 14f, pal.subText, bold = true).apply {
+            maxLines = 2
+            setLineSpacing(0f, 1.2f)
+            textDirection = if (ar) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+            gravity = if (ar) Gravity.RIGHT else Gravity.LEFT
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }.also { countdownSubTv = it }
-        val cDig = makeLabel(this, "00:00:00", 25f, pal.text, bold = true, mono = true).apply {
+        val cDig = makeLabel(this, "00:00:00", 26f, pal.text, bold = true, mono = true).apply {
             includeFontPadding = false
             textDirection = View.TEXT_DIRECTION_LTR
+            gravity = if (ar) Gravity.RIGHT else Gravity.LEFT
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 2))
         }.also { countdownDigitsTv = it }
-        val cAdh = makeLabel(this, "", 16f, pal.tealText, medium = true).apply {
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+        val cAdh = makeLabel(this, "", 14f, pal.tealText, bold = true).apply {
+            maxLines = 2
+            setLineSpacing(0f, 1.2f)
+            textDirection = if (ar) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+            gravity = if (ar) Gravity.RIGHT else Gravity.LEFT
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }.also { countdownAdhanTv = it }
         insetRight.addView(cSub)
         insetRight.addView(cDig)
@@ -1316,9 +1396,9 @@ class MainActivity : Activity(), SensorEventListener {
 
         // Hero Footer Divider + Method Name
         heroCard.addView(dividerLine(this, pal.borderLight, 10, 8))
-        heroCard.addView(makeLabel(this, AppLocale.trMethodName(AlexandriaSchedule.savedMethodName(this), ar), 16f, pal.mutedText).apply {
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+        heroCard.addView(makeLabel(this, AppLocale.trMethodName(AlexandriaSchedule.savedMethodName(this), ar), 14f, pal.mutedText).apply {
+            maxLines = 2
+            setLineSpacing(0f, 1.2f)
         })
 
         wrap.addView(heroCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -1349,12 +1429,12 @@ class MainActivity : Activity(), SensorEventListener {
         listCard.addView(makeLabel(
             this,
             if (hijri.isNotEmpty()) hijri + " · " + fullDateStr else fullDateStr,
-            16f,
+            14.5f,
             pal.tealHeading,
             medium = true
         ).apply {
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+            maxLines = 2
+            setLineSpacing(0f, 1.25f)
             setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 10))
         })
 
@@ -1368,7 +1448,7 @@ class MainActivity : Activity(), SensorEventListener {
             val active = (scheduleSubView == key)
             val tabBtn = TextView(this).apply {
                 text = label
-                textSize = 16f
+                textSize = 15f
                 gravity = Gravity.CENTER
                 typeface = Typeface.create("sans-serif-medium", if (active) Typeface.BOLD else Typeface.NORMAL)
                 setTextColor(if (active) pal.text else pal.subText)
@@ -1409,7 +1489,7 @@ class MainActivity : Activity(), SensorEventListener {
                     marginEnd = dp(this@MainActivity, 8)
                 }
             )
-            sumHdr.addView(makeLabel(this, weekRows.size.toString() + " " + AppLocale.tr(ar, "days saved", "أيام محفوظة"), 16f, pal.text, bold = true).apply {
+            sumHdr.addView(makeLabel(this, weekRows.size.toString() + " " + AppLocale.tr(ar, "days saved", "أيام محفوظة"), 15.5f, pal.text, bold = true).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             val lastSyncMs = AlexandriaSchedule.lastSyncMs(this)
@@ -1435,7 +1515,7 @@ class MainActivity : Activity(), SensorEventListener {
             )
             sumBox.addView(sumHdr)
 
-            val refreshLabelTv = makeLabel(this, AppLocale.tr(ar, "Refresh Cache", "تحديث الذاكرة"), 16f, Color.WHITE, bold = true)
+            val refreshLabelTv = makeLabel(this, AppLocale.tr(ar, "Refresh Cache", "تحديث الذاكرة"), 15f, Color.WHITE, bold = true)
             val refreshCacheBtn = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
@@ -1480,7 +1560,7 @@ class MainActivity : Activity(), SensorEventListener {
                     r.addView(makeLabel(
                         this,
                         txt,
-                        if (isHeader) 14f else 15f,
+                        if (isHeader) 14f else 14.5f,
                         if (isHeader) pal.mutedText else pal.text,
                         bold = isHeader || highlight,
                         mono = !isHeader && idx > 0
@@ -1597,8 +1677,8 @@ class MainActivity : Activity(), SensorEventListener {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
-                val mainTv = makeLabel(this, pTitle, 17f, pal.text, bold = true)
-                val altTv = makeLabel(this, if (pAlt.isNotEmpty()) "  " + pAlt else "", 15.5f, pal.mutedText).apply {
+                val mainTv = makeLabel(this, pTitle, 17.5f, pal.text, bold = true)
+                val altTv = makeLabel(this, if (pAlt.isNotEmpty()) "  " + pAlt else "", 14.5f, pal.mutedText).apply {
                     visibility = if (pAlt.isNotEmpty() && pAlt != pTitle) View.VISIBLE else View.GONE
                 }
                 if (pid == "Dhuhr") {
@@ -1638,9 +1718,9 @@ class MainActivity : Activity(), SensorEventListener {
                 } else {
                     if (armed) alarmLbl + subtractMinsFormatted(raw24, leadMin) else AppLocale.tr(ar, "Alarm off", "المنبه متوقف")
                 }
-                val subTv = makeLabel(this, subStr, 16f, pal.mutedText).apply {
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
+                val subTv = makeLabel(this, subStr, 14.5f, pal.mutedText).apply {
+                    maxLines = 2
+                    setLineSpacing(0f, 1.2f)
                     setPadding(0, dp(this@MainActivity, 2), 0, 0)
                 }
                 if (isSunriseBackup) sunriseSubTv = subTv
@@ -1650,7 +1730,7 @@ class MainActivity : Activity(), SensorEventListener {
                 row.addView(makeLabel(
                     this,
                     format24To12(raw24),
-                    16f,
+                    17.5f,
                     pal.text,
                     bold = true,
                     mono = true
@@ -1671,6 +1751,7 @@ class MainActivity : Activity(), SensorEventListener {
                             } else {
                                 settings.edit().putBoolean("enabled_" + pid, checked).apply()
                             }
+                            scheduleCacheDirty = true
                             AlarmScheduler.scheduleNext(this@MainActivity)
                             rebuildSectionBody()
                         }
@@ -1755,16 +1836,18 @@ class MainActivity : Activity(), SensorEventListener {
         mainCard.addView(makeLabel(
             this,
             AppLocale.tr(ar, "Rings " + curDur + "m max with stop code", "يرن " + curDur + " د كحد أقصى مع رمز الإيقاف"),
-            16f,
+            14f,
             pal.subText
         ).apply {
+            setLineSpacing(0f, 1.2f)
             setPadding(0, dp(this@MainActivity, 2), 0, 0)
         })
         mainCard.addView(dividerLine(this, pal.borderLight, 12, 12))
 
         // 1. Pre-prayer Lead Time (2x2 grid)
-        mainCard.addView(makeLabel(this, AppLocale.tr(ar, "Pre-Prayer Lead", "التنبيه قبل الصلاة"), 16f, pal.text, bold = true))
-        mainCard.addView(makeLabel(this, AppLocale.tr(ar, "15 min before prayer default", "الافتراضي ١٥ دقيقة قبل الصلاة"), 16f, pal.subText).apply {
+        mainCard.addView(makeLabel(this, AppLocale.tr(ar, "Pre-Prayer Lead", "التنبيه قبل الصلاة"), 16.5f, pal.text, bold = true))
+        mainCard.addView(makeLabel(this, AppLocale.tr(ar, "15 min before prayer default", "الافتراضي ١٥ دقيقة قبل الصلاة"), 14f, pal.subText).apply {
+            setLineSpacing(0f, 1.2f)
             setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 8))
         })
 
@@ -1779,6 +1862,7 @@ class MainActivity : Activity(), SensorEventListener {
                     background = roundBox(this@MainActivity, if (active) pal.teal else pal.cardAlt, 12, if (active) pal.teal else pal.border, 1)
                     setOnClickListener {
                         prefs.edit().putInt("lead_minutes", m).apply()
+                        scheduleCacheDirty = true
                         AlarmScheduler.scheduleNext(this@MainActivity)
                         rebuildSectionBody()
                     }
@@ -1794,8 +1878,9 @@ class MainActivity : Activity(), SensorEventListener {
         mainCard.addView(dividerLine(this, pal.borderLight, 8, 12))
 
         // 2. Ring Limit + Test Alarm
-        mainCard.addView(makeLabel(this, AppLocale.tr(ar, "Ring Limit", "مدة الرنين"), 16f, pal.text, bold = true))
-        mainCard.addView(makeLabel(this, AppLocale.tr(ar, "Auto-stop duration", "الإيقاف التلقائي بعد"), 16f, pal.subText).apply {
+        mainCard.addView(makeLabel(this, AppLocale.tr(ar, "Ring Limit", "مدة الرنين"), 16.5f, pal.text, bold = true))
+        mainCard.addView(makeLabel(this, AppLocale.tr(ar, "Auto-stop duration", "الإيقاف التلقائي بعد"), 14f, pal.subText).apply {
+            setLineSpacing(0f, 1.2f)
             setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 8))
         })
         val durRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -1854,7 +1939,7 @@ class MainActivity : Activity(), SensorEventListener {
         // 3. Stop Code
         val codeTitleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         codeTitleRow.addView(VectorIconView(this, "lock", pal.tealText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply { marginEnd = dp(this@MainActivity, 6) })
-        codeTitleRow.addView(makeLabel(this, AppLocale.tr(ar, "Stop Code", "رمز الإيقاف"), 16f, pal.text, bold = true).apply {
+        codeTitleRow.addView(makeLabel(this, AppLocale.tr(ar, "Stop Code", "رمز الإيقاف"), 16.5f, pal.text, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         codeTitleRow.addView(
@@ -1863,7 +1948,7 @@ class MainActivity : Activity(), SensorEventListener {
         )
         mainCard.addView(codeTitleRow)
         val savedCode = prefs.getString("stop_code", "1234") ?: "1234"
-        val codeModeLbl = makeLabel(this, "", 14f, pal.subText, medium = true).apply {
+        val codeModeLbl = makeLabel(this, "", 14.5f, pal.subText, bold = true).apply {
             setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 8))
         }
         mainCard.addView(codeModeLbl)
@@ -1872,9 +1957,10 @@ class MainActivity : Activity(), SensorEventListener {
         val codeInput = EditText(this).apply {
             setText(savedCode)
             inputType = InputType.TYPE_CLASS_TEXT
-            typeface = Typeface.MONOSPACE
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            letterSpacing = 0.08f
             textDirection = View.TEXT_DIRECTION_LTR
-            textSize = 16f
+            textSize = 18f
             setTextColor(pal.text)
             setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 8), dp(this@MainActivity, 12), dp(this@MainActivity, 8))
             background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
@@ -1996,8 +2082,8 @@ class MainActivity : Activity(), SensorEventListener {
                         marginEnd = dp(this@MainActivity, 8)
                     }
                 }
-                txtCol.addView(makeLabel(this, tTitle, 16f, pal.text, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-                txtCol.addView(makeLabel(this, tDesc, 16f, pal.mutedText).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                txtCol.addView(makeLabel(this, tTitle, 15.5f, pal.text, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                txtCol.addView(makeLabel(this, tDesc, 14f, pal.mutedText).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
                 row.addView(txtCol)
 
                 val playBtn = LinearLayout(this).apply {
@@ -2055,8 +2141,10 @@ class MainActivity : Activity(), SensorEventListener {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(this@MainActivity, 8) }
         }
-        preCol.addView(makeLabel(this, AppLocale.tr(ar, "Pre-Prayer Tone", "نغمة قبل الصلاة"), 16f, pal.text, bold = true))
-        preCol.addView(makeLabel(this, AppLocale.tr(ar, "Alert chime or audio", "نغمة التنبيه أو ملف صوتي"), 16f, pal.subText))
+        preCol.addView(makeLabel(this, AppLocale.tr(ar, "Pre-Prayer Tone", "نغمة قبل الصلاة"), 16.5f, pal.text, bold = true))
+        preCol.addView(makeLabel(this, AppLocale.tr(ar, "Alert chime or audio", "نغمة التنبيه أو ملف صوتي"), 14f, pal.subText).apply {
+            setLineSpacing(0f, 1.2f)
+        })
         preHdr.addView(preCol)
         preHdr.addView(makeUploadButton { pendingRingtoneSlot = "pre-prayer"; chooseRingtone() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 38)))
         mainCard.addView(preHdr)
@@ -2088,7 +2176,7 @@ class MainActivity : Activity(), SensorEventListener {
         val fadeCheck = CheckBox(this).apply {
             isChecked = prefs.getBoolean("gentle_fade_in", true)
             text = " " + AppLocale.tr(ar, "12s fade-in", "تدرج الصوت ١٢ ثانية")
-            textSize = 16f
+            textSize = 15.5f
             setTextColor(pal.text)
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("gentle_fade_in", checked).apply() }
         }
@@ -2100,7 +2188,7 @@ class MainActivity : Activity(), SensorEventListener {
             setPadding(0, dp(this@MainActivity, 6), 0, dp(this@MainActivity, 4))
         }
         volRow.addView(VectorIconView(this, "volume", pal.tealText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply { marginEnd = dp(this@MainActivity, 6) })
-        volRow.addView(makeLabel(this, AppLocale.tr(ar, "Volume", "مستوى الصوت"), 16f, pal.subText, medium = true).apply { setPadding(0, 0, dp(this@MainActivity, 6), 0) })
+        volRow.addView(makeLabel(this, AppLocale.tr(ar, "Volume", "مستوى الصوت"), 15f, pal.subText, medium = true).apply { setPadding(0, 0, dp(this@MainActivity, 6), 0) })
         val volPctTv = makeLabel(this, maxVol.toString() + "%", 16f, pal.text, bold = true, mono = true).apply {
             textDirection = View.TEXT_DIRECTION_LTR
             gravity = Gravity.END
@@ -2132,7 +2220,7 @@ class MainActivity : Activity(), SensorEventListener {
         val wifiCheck = CheckBox(this).apply {
             isChecked = prefs.getBoolean("wifi_only", true)
             text = " " + AppLocale.tr(ar, "Wi-Fi sync only", "المزامنة بالواي فاي فقط")
-            textSize = 16f
+            textSize = 15.5f
             setTextColor(pal.text)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("wifi_only", checked).apply() }
@@ -2154,9 +2242,11 @@ class MainActivity : Activity(), SensorEventListener {
         }
         val defTitleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         defTitleRow.addView(VectorIconView(this, "music", pal.tealText, 2f), LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply { marginEnd = dp(this@MainActivity, 6) })
-        defTitleRow.addView(makeLabel(this, AppLocale.tr(ar, "Default Adhan", "الأذان الافتراضي"), 16f, pal.text, bold = true))
+        defTitleRow.addView(makeLabel(this, AppLocale.tr(ar, "Default Adhan", "الأذان الافتراضي"), 16.5f, pal.text, bold = true))
         defCol.addView(defTitleRow)
-        defCol.addView(makeLabel(this, AppLocale.tr(ar, "Plays at prayer time", "يعمل عند وقت الصلاة"), 16f, pal.subText))
+        defCol.addView(makeLabel(this, AppLocale.tr(ar, "Plays at prayer time", "يعمل عند وقت الصلاة"), 14f, pal.subText).apply {
+            setLineSpacing(0f, 1.2f)
+        })
         defHdr.addView(defCol)
         defHdr.addView(makeUploadButton { pendingRingtoneSlot = "default-adhan"; chooseRingtone() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 38)))
         mainCard.addView(defHdr)
@@ -2191,7 +2281,7 @@ class MainActivity : Activity(), SensorEventListener {
 
         // 6. Per-Prayer Adhan
         val perHdr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        perHdr.addView(makeLabel(this, AppLocale.tr(ar, "Per-Prayer Tone", "نغمة كل صلاة"), 16f, pal.text, bold = true).apply {
+        perHdr.addView(makeLabel(this, AppLocale.tr(ar, "Per-Prayer Tone", "نغمة كل صلاة"), 16.5f, pal.text, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         perHdr.addView(
@@ -2199,7 +2289,8 @@ class MainActivity : Activity(), SensorEventListener {
             LinearLayout.LayoutParams(dp(this@MainActivity, 28), dp(this@MainActivity, 28))
         )
         mainCard.addView(perHdr)
-        mainCard.addView(makeLabel(this, AppLocale.tr(ar, "Override per prayer", "تخصيص صوت لكل صلاة"), 16f, pal.subText).apply {
+        mainCard.addView(makeLabel(this, AppLocale.tr(ar, "Override per prayer", "تخصيص صوت لكل صلاة"), 14f, pal.subText).apply {
+            setLineSpacing(0f, 1.2f)
             setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 10))
         })
 
@@ -2241,8 +2332,8 @@ class MainActivity : Activity(), SensorEventListener {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
-            pInfo.addView(makeLabel(this, if (pAlt.isNotEmpty() && pAlt != pTitle) pTitle + "  " + pAlt else pTitle, 16f, pal.text, bold = true))
-            pInfo.addView(makeLabel(this, activeLabel, 16f, pal.mutedText).apply {
+            pInfo.addView(makeLabel(this, if (pAlt.isNotEmpty() && pAlt != pTitle) pTitle + "  " + pAlt else pTitle, 15.5f, pal.text, bold = true))
+            pInfo.addView(makeLabel(this, activeLabel, 14f, pal.mutedText).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             })
@@ -2331,6 +2422,47 @@ class MainActivity : Activity(), SensorEventListener {
             })
         }
 
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            pm != null &&
+            !pm.isIgnoringBatteryOptimizations(packageName)
+        ) {
+            mainCard.addView(dividerLine(this, pal.borderLight, 6, 10))
+            val battRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10))
+                background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
+            }
+            battRow.addView(
+                VectorIconView(this, "bell", pal.tealText, 1.9f),
+                LinearLayout.LayoutParams(dp(this@MainActivity, 18), dp(this@MainActivity, 18)).apply {
+                    marginEnd = dp(this@MainActivity, 8)
+                }
+            )
+            battRow.addView(
+                makeLabel(this, AppLocale.tr(ar, "Unrestricted Battery", "البطارية بلا قيود"), 15f, pal.text, medium = true).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = dp(this@MainActivity, 8)
+                    }
+                }
+            )
+            battRow.addView(
+                makeLabel(this, AppLocale.tr(ar, "Allow Now", "السماح الآن"), 14.5f, pal.tealText, bold = true).apply {
+                    setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 6), dp(this@MainActivity, 10), dp(this@MainActivity, 6))
+                    background = roundBox(this@MainActivity, pal.tealSoft, 10, pal.tealBorder, 1)
+                    setOnClickListener {
+                        runCatching {
+                            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                data = Uri.parse("package:" + packageName)
+                            })
+                        }
+                    }
+                }
+            )
+            mainCard.addView(battRow)
+        }
+
         wrap.addView(mainCard)
         contentContainer.addView(wrap)
     }
@@ -2376,7 +2508,7 @@ class MainActivity : Activity(), SensorEventListener {
             }
         }
         titleCol.addView(makeLabel(this, AppLocale.tr(ar, "Qibla Compass", "بوصلة القبلة"), 18f, pal.text, bold = true))
-        titleCol.addView(makeLabel(this, AppLocale.trCityName(activeCity, ar).substringBefore(",").substringBefore("،").trim(), 16f, pal.mutedText).apply {
+        titleCol.addView(makeLabel(this, AppLocale.trCityName(activeCity, ar).substringBefore(",").substringBefore("،").trim(), 14f, pal.mutedText).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
@@ -2427,13 +2559,16 @@ class MainActivity : Activity(), SensorEventListener {
                 background = roundBox(this@MainActivity, pal.goldBg, 12, pal.goldBorder, 1)
             }
             val promptHeading = if (cityChanged) AppLocale.tr(ar, "City changed", "تغيّرت المدينة") else AppLocale.tr(ar, "GPS lock needed", "مطلوب تحديد الموقع")
-            promptBox.addView(makeLabel(this, promptHeading, 16f, pal.text, bold = true))
+            promptBox.addView(makeLabel(this, promptHeading, 15.5f, pal.text, bold = true))
             promptBox.addView(makeLabel(
                 this,
                 AppLocale.tr(ar, "Tap once for offline Qibla", "اضغط مرة لقفل اتجاه القبلة"),
-                16f,
+                14f,
                 pal.subText
-            ).apply { setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 8)) })
+            ).apply {
+                setLineSpacing(0f, 1.2f)
+                setPadding(0, dp(this@MainActivity, 2), 0, dp(this@MainActivity, 8))
+            })
 
             val useGpsBtn = makeLabel(
                 this,
@@ -2471,7 +2606,7 @@ class MainActivity : Activity(), SensorEventListener {
             bottomMargin = dp(this@MainActivity, 10)
         })
 
-        val qGuide = makeLabel(this, AppLocale.tr(ar, "Lock GPS first", "حدّد الموقع عبر GPS أولاً"), 17f, pal.text, bold = true).apply {
+        val qGuide = makeLabel(this, AppLocale.tr(ar, "Lock GPS first", "حدّد الموقع عبر GPS أولاً"), 19f, pal.text, bold = true).apply {
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(this@MainActivity, 10))
         }.also { qiblaGuidanceTv = it }
@@ -2491,9 +2626,15 @@ class MainActivity : Activity(), SensorEventListener {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             col.addView(makeLabel(this, label, 14f, pal.mutedText, medium = true).apply { gravity = Gravity.CENTER })
-            val valTv = makeLabel(this, value, 16f, pal.text, bold = true, mono = true).apply {
+            val valTv = makeLabel(this, value, 15f, pal.text, bold = true, mono = true).apply {
                 gravity = Gravity.CENTER
-                setPadding(0, dp(this@MainActivity, 2), 0, 0)
+                maxLines = 1
+                letterSpacing = -0.02f
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    setAutoSizeTextTypeUniformWithConfiguration(12, 15, 1, TypedValue.COMPLEX_UNIT_SP)
+                }
+                setPadding(dp(this@MainActivity, 2), dp(this@MainActivity, 2), dp(this@MainActivity, 2), 0)
             }
             col.addView(valTv)
             telemRow.addView(col)
@@ -2522,7 +2663,7 @@ class MainActivity : Activity(), SensorEventListener {
                 compassLowAcc -> AppLocale.tr(ar, "Move phone in figure-8", "حرّك الهاتف بشكل رقم 8")
                 else -> ""
             },
-            16f,
+            14f,
             pal.mutedText
         ).apply {
             gravity = Gravity.CENTER
@@ -2533,6 +2674,8 @@ class MainActivity : Activity(), SensorEventListener {
 
         wrap.addView(card)
         contentContainer.addView(wrap)
+        lastCompassUiHeading = -999f
+        cachedQiblaMetaKey = ""
         refreshCompassVisuals()
     }
 
@@ -2540,32 +2683,54 @@ class MainActivity : Activity(), SensorEventListener {
         val ar = isAr()
         val nowMs = SntpSync.exactInternetNowMs(this)
         val tzId = AlexandriaSchedule.savedTimezone(this)
-        val tz = TimeZone.getTimeZone(tzId)
-        val clockFmt = SimpleDateFormat("hh:mm:ss", Locale.US).apply { timeZone = tz }
-        val amPmFmt = SimpleDateFormat("a", Locale.US).apply { timeZone = tz }
-        val dateShortFmt = SimpleDateFormat("EEE, MMM d", AppLocale.localeFor(appLang)).apply { timeZone = tz }
+        val fmtKey = tzId + "|" + appLang
+        if (fmtKey != cachedFmtKey || cachedClockFmt == null || cachedAmPmFmt == null || cachedDateShortFmt == null) {
+            val tz = TimeZone.getTimeZone(tzId)
+            cachedClockFmt = SimpleDateFormat("hh:mm:ss", Locale.US).apply { timeZone = tz }
+            cachedAmPmFmt = SimpleDateFormat("a", Locale.US).apply { timeZone = tz }
+            cachedDateShortFmt = SimpleDateFormat("EEE, MMM d", AppLocale.localeFor(appLang)).apply { timeZone = tz }
+            cachedFmtKey = fmtKey
+            scheduleCacheDirty = true
+        }
+        val clockFmt = cachedClockFmt!!
+        val amPmFmt = cachedAmPmFmt!!
+        val dateShortFmt = cachedDateShortFmt!!
 
-        heroDateMetaTv?.text = dateShortFmt.format(Date(nowMs))
-        clockDigitsTv?.text = clockFmt.format(Date(nowMs))
-        val rawPeriod = amPmFmt.format(Date(nowMs))
-        clockPeriodTv?.text = AppLocale.compactAmPm(rawPeriod == "PM", ar)
-        clockMetaTv?.text = buildCompactSyncLine()
-
-        val isFri = AlexandriaSchedule.isFridayInSavedZone(this, nowMs)
-        val dhuhrTitle = AppLocale.trPrayerName("Dhuhr", isFri, ar)
-        val dhuhrAlt = AppLocale.trPrayerAlt("Dhuhr", isFri, ar)
-        dhuhrTitleTv?.text = dhuhrTitle
-        dhuhrArTv?.apply {
-            text = if (dhuhrAlt.isNotEmpty()) "  " + dhuhrAlt else ""
-            visibility = if (dhuhrAlt.isNotEmpty() && dhuhrAlt != dhuhrTitle) View.VISIBLE else View.GONE
+        val nowDate = Date(nowMs)
+        clockDigitsTv?.text = clockFmt.format(nowDate)
+        val rawPeriod = amPmFmt.format(nowDate)
+        val periodStr = AppLocale.compactAmPm(rawPeriod == "PM", ar)
+        if (clockPeriodTv?.text != periodStr) {
+            clockPeriodTv?.text = periodStr
         }
 
-        val srArmed = AlexandriaSchedule.isSunriseBackupArmedToday(this, nowMs)
-        sunriseBadgeTv?.text = if (srArmed) (" · " + AppLocale.tr(ar, "Armed", "مفعّل")) else ""
+        val minuteKey = nowMs / 60_000L
+        val targetExpired = cachedNextTarget != null && nowMs >= cachedNextTarget!!.alarmUtcMs
+        if (scheduleCacheDirty || minuteKey != cachedMinuteKey || targetExpired) {
+            cachedMinuteKey = minuteKey
+            scheduleCacheDirty = false
+            cachedDateMetaStr = dateShortFmt.format(nowDate)
+            cachedIsFri = AlexandriaSchedule.isFridayInSavedZone(this, nowMs)
+            cachedSrArmed = AlexandriaSchedule.isSunriseBackupArmedToday(this, nowMs)
+            cachedSyncLineStr = buildCompactSyncLine()
+            val settings = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+            cachedLeadMin = settings.getInt("lead_minutes", 15).coerceIn(5, 60)
+            cachedNextTarget = AlexandriaSchedule.nextAlarmTarget(this, nowMs, cachedLeadMin)
 
-        val settings = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
-        val leadMin = settings.getInt("lead_minutes", 15).coerceIn(5, 60)
-        val target = AlexandriaSchedule.nextAlarmTarget(this, nowMs, leadMin)
+            heroDateMetaTv?.text = cachedDateMetaStr
+            clockMetaTv?.text = cachedSyncLineStr
+
+            val dhuhrTitle = AppLocale.trPrayerName("Dhuhr", cachedIsFri, ar)
+            val dhuhrAlt = AppLocale.trPrayerAlt("Dhuhr", cachedIsFri, ar)
+            dhuhrTitleTv?.text = dhuhrTitle
+            dhuhrArTv?.apply {
+                text = if (dhuhrAlt.isNotEmpty()) "  " + dhuhrAlt else ""
+                visibility = if (dhuhrAlt.isNotEmpty() && dhuhrAlt != dhuhrTitle) View.VISIBLE else View.GONE
+            }
+            sunriseBadgeTv?.text = if (cachedSrArmed) (" · " + AppLocale.tr(ar, "Armed", "مفعّل")) else ""
+        }
+
+        val target = cachedNextTarget
         if (target == null) {
             countdownSubTv?.text = AppLocale.tr(ar, "All alarms off", "جميع المنبهات متوقفة")
             countdownDigitsTv?.text = "--:--:--"
@@ -2578,14 +2743,14 @@ class MainActivity : Activity(), SensorEventListener {
         }
         countdownAdhanTv?.setOnClickListener(null)
 
-        val displayName = AppLocale.trPrayerName(target.id, isFri, ar)
+        val displayName = AppLocale.trPrayerName(target.id, cachedIsFri, ar)
         val alarmDiffSec = ((target.alarmUtcMs - nowMs) / 1000L).coerceAtLeast(0L)
         val prayerDiffSec = ((target.prayerUtcMs - nowMs) / 1000L).coerceAtLeast(0L)
 
         countdownSubTv?.text = when (target.mode) {
             "sunrise-backup" -> AppLocale.tr(ar, "Backup Sunrise", "تنبيه الشروق")
             "adhan" -> displayName + " · " + AppLocale.tr(ar, "Adhan", "الأذان")
-            else -> AppLocale.formatNextBefore(displayName, leadMin, ar)
+            else -> AppLocale.formatNextBefore(displayName, cachedLeadMin, ar)
         }
         countdownDigitsTv?.text = formatDurationSec(alarmDiffSec)
         val durStr = formatDurationSec(prayerDiffSec)
@@ -2671,6 +2836,7 @@ class MainActivity : Activity(), SensorEventListener {
                 thread(start = true) {
                     val info = SntpSync.syncNowWithInfo(this@MainActivity)
                     lastSyncedInfo = info
+                    scheduleCacheDirty = true
                     AlarmScheduler.scheduleNext(this@MainActivity)
                     runOnUiThread {
                         updateLiveScheduleViews()
@@ -2689,6 +2855,8 @@ class MainActivity : Activity(), SensorEventListener {
                     val info = SntpSync.syncNowWithInfo(this@MainActivity)
                     lastSyncedInfo = info
                     val ok = AlexandriaSchedule.syncWeek(this@MainActivity, info.utcMs, typedPlace, force = true)
+                    scheduleCacheDirty = true
+                    cachedQiblaMetaKey = ""
                     AlarmScheduler.scheduleNext(this@MainActivity)
                     runOnUiThread {
                         rebuildSectionBody()
@@ -2707,6 +2875,8 @@ class MainActivity : Activity(), SensorEventListener {
                 thread(start = true) {
                     val nowMs = SntpSync.exactInternetNowMs(this@MainActivity)
                     val ok = AlexandriaSchedule.syncWeek(this@MainActivity, nowMs, typedPlace, force = true)
+                    scheduleCacheDirty = true
+                    cachedQiblaMetaKey = ""
                     if (ok) AlarmScheduler.scheduleNext(this@MainActivity)
                     runOnUiThread {
                         rebuildSectionBody()
@@ -2755,56 +2925,83 @@ class MainActivity : Activity(), SensorEventListener {
         }
     }
 
+    private fun ensureQiblaMetaCached() {
+        val activeCity = AlexandriaSchedule.savedPlaceName(this).trim()
+        val cacheKey = activeCity + "|" + appLang
+        if (cacheKey == cachedQiblaMetaKey) return
+        cachedQiblaMetaKey = cacheKey
+        val prefs = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val qCity = prefs.getString("qibla_city", null)
+        val cityChanged = qCity != null && !qCity.equals(activeCity, ignoreCase = true)
+        cachedQiblaDegVal = if (prefs.contains("qibla_deg") && !cityChanged) {
+            prefs.getFloat("qibla_deg", -1f).takeIf { it >= 0f }
+        } else null
+        hasCachedQiblaCoords = prefs.contains("qibla_lat") && prefs.contains("qibla_lng")
+        if (hasCachedQiblaCoords) {
+            cachedQiblaLat = prefs.getFloat("qibla_lat", 0f)
+            cachedQiblaLng = prefs.getFloat("qibla_lng", 0f)
+        }
+    }
+
     override fun onSensorChanged(event: SensorEvent) {
-        val rotMatrix = FloatArray(9)
-        var ready = false
-        when (event.sensor.type) {
+        val sensorType = event.sensor.type
+        if (sensorType == Sensor.TYPE_ACCELEROMETER) {
+            System.arraycopy(event.values, 0, accelReading, 0, minOf(3, event.values.size))
+            hasAccel = true
+        } else if (sensorType == Sensor.TYPE_MAGNETIC_FIELD) {
+            System.arraycopy(event.values, 0, magReading, 0, minOf(3, event.values.size))
+            hasMag = true
+        } else if (sensorType != Sensor.TYPE_ROTATION_VECTOR) {
+            return
+        }
+
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (nowElapsed - lastCompassEmitMs < 60L) return
+
+        val ready = when (sensorType) {
             Sensor.TYPE_ROTATION_VECTOR -> {
-                SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
-                ready = true
+                SensorManager.getRotationMatrixFromVector(compassRotMatrix, event.values)
+                true
             }
-            Sensor.TYPE_ACCELEROMETER -> {
-                System.arraycopy(event.values, 0, accelReading, 0, minOf(3, event.values.size))
-                hasAccel = true
-                if (hasMag) ready = SensorManager.getRotationMatrix(rotMatrix, null, accelReading, magReading)
+            Sensor.TYPE_ACCELEROMETER, Sensor.TYPE_MAGNETIC_FIELD -> {
+                if (hasAccel && hasMag) {
+                    SensorManager.getRotationMatrix(compassRotMatrix, null, accelReading, magReading)
+                } else false
             }
-            Sensor.TYPE_MAGNETIC_FIELD -> {
-                System.arraycopy(event.values, 0, magReading, 0, minOf(3, event.values.size))
-                hasMag = true
-                if (hasAccel) ready = SensorManager.getRotationMatrix(rotMatrix, null, accelReading, magReading)
-            }
+            else -> false
         }
         if (!ready) return
-        val orientation = FloatArray(3)
-        SensorManager.getOrientation(rotMatrix, orientation)
-        var azimuth = ((Math.toDegrees(orientation[0].toDouble()) % 360.0 + 360.0) % 360.0).toFloat()
 
-        val prefs = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
-        if (prefs.contains("qibla_lat") && prefs.contains("qibla_lng")) {
-            val field = GeomagneticField(prefs.getFloat("qibla_lat", 0f), prefs.getFloat("qibla_lng", 0f), 0f, System.currentTimeMillis())
-            azimuth = ((azimuth + field.declination) % 360f + 360f) % 360f
+        lastCompassEmitMs = nowElapsed
+        SensorManager.getOrientation(compassRotMatrix, compassOrientation)
+        var azimuth = ((Math.toDegrees(compassOrientation[0].toDouble()) % 360.0 + 360.0) % 360.0).toFloat()
+
+        ensureQiblaMetaCached()
+        if (hasCachedQiblaCoords) {
+            val dayBucket = System.currentTimeMillis() / 86_400_000L
+            val decKey = cachedQiblaLat.roundToInt().toString() + "|" + cachedQiblaLng.roundToInt() + "|" + dayBucket
+            if (decKey != cachedDeclinationKey) {
+                cachedDeclinationDeg = GeomagneticField(cachedQiblaLat, cachedQiblaLng, 0f, System.currentTimeMillis()).declination
+                cachedDeclinationKey = decKey
+            }
+            azimuth = ((azimuth + cachedDeclinationDeg) % 360f + 360f) % 360f
         }
 
         val delta = ((azimuth - smoothedHeading + 540f) % 360f) - 180f
         smoothedHeading = ((smoothedHeading + delta * 0.25f) % 360f + 360f) % 360f
 
-        val nowMs = SystemClock.elapsedRealtime()
-        if (nowMs - lastCompassEmitMs < 40L) return
-        lastCompassEmitMs = nowMs
+        val uiDelta = abs(((smoothedHeading - lastCompassUiHeading + 540f) % 360f) - 180f)
+        if (uiDelta < 0.4f) return
 
         refreshCompassVisuals()
     }
 
     private fun refreshCompassVisuals() {
+        lastCompassUiHeading = smoothedHeading
         val ar = isAr()
         val pal = appPalette(darkMode)
-        val prefs = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
-        val activeCity = AlexandriaSchedule.savedPlaceName(this)
-        val qCity = prefs.getString("qibla_city", null)
-        val cityChanged = qCity != null && !qCity.equals(activeCity.trim(), ignoreCase = true)
-        val qDeg = if (prefs.contains("qibla_deg") && !cityChanged) {
-            prefs.getFloat("qibla_deg", -1f).takeIf { it >= 0f }
-        } else null
+        ensureQiblaMetaCached()
+        val qDeg = cachedQiblaDegVal
 
         qiblaCompassView?.updateCompass(qDeg, smoothedHeading, darkMode, isArScript())
         qiblaHeadingTv?.text = String.format(Locale.US, "%.0f° %s", smoothedHeading, cardinalDirection(smoothedHeading))
@@ -2843,7 +3040,11 @@ class MainActivity : Activity(), SensorEventListener {
         }
 
         val lm = locationManager
-        if (lm == null || !lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+        val hasAnyProvider = lm != null && (
+            lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
+                lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+            )
+        if (!hasAnyProvider) {
             pendingGpsSettingsCity = targetCity
             AlertDialog.Builder(this)
                 .setTitle(AppLocale.tr(ar, "Turn On GPS", "تفعيل GPS"))
@@ -2870,6 +3071,22 @@ class MainActivity : Activity(), SensorEventListener {
             return
         }
         cancelActiveGps()
+
+        val nowWall = System.currentTimeMillis()
+        val recentCached = listOfNotNull(
+            runCatching { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull(),
+            runCatching { lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull()
+        ).filter {
+            it.time in 1L..nowWall &&
+                (nowWall - it.time) < 30L * 60_000L &&
+                it.accuracy <= 1500f
+        }.maxByOrNull { it.time }
+
+        if (recentCached != null) {
+            saveAndShowQiblaFromLocation(targetCity, recentCached)
+            return
+        }
+
         gpsLocating = true
         if (activeSection == "qibla") rebuildSectionBody()
 
@@ -2885,11 +3102,22 @@ class MainActivity : Activity(), SensorEventListener {
         }
         activeGpsListener = listener
 
-        runCatching {
-            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0L, 0f, listener, Looper.getMainLooper())
-        }.onFailure {
+        var requestedAny = false
+        if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+            if (runCatching { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1000L, 50f, listener, Looper.getMainLooper()) }.isSuccess) {
+                requestedAny = true
+            }
+        }
+        if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+            if (runCatching { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 50f, listener, Looper.getMainLooper()) }.isSuccess) {
+                requestedAny = true
+            }
+        }
+
+        if (!requestedAny) {
             gpsLocating = false
             val cached = runCatching { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
+                ?: runCatching { lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull()
             if (cached != null) {
                 saveAndShowQiblaFromLocation(targetCity, cached)
             } else {
@@ -2901,6 +3129,7 @@ class MainActivity : Activity(), SensorEventListener {
         val timeoutTask = Runnable {
             cancelActiveGps()
             val cached = runCatching { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
+                ?: runCatching { lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull()
             if (cached != null) {
                 saveAndShowQiblaFromLocation(targetCity, cached)
             } else {
@@ -2909,7 +3138,7 @@ class MainActivity : Activity(), SensorEventListener {
             }
         }
         gpsTimeoutRunnable = timeoutTask
-        mainHandler.postDelayed(timeoutTask, 20_000L)
+        mainHandler.postDelayed(timeoutTask, 12_000L)
     }
 
     private fun cancelActiveGps() {
@@ -2948,6 +3177,9 @@ class MainActivity : Activity(), SensorEventListener {
             .putFloat("qibla_lng", lng.toFloat())
             .apply()
 
+        cachedQiblaMetaKey = ""
+        cachedDeclinationKey = ""
+        lastCompassUiHeading = -999f
         if (activeSection == "qibla") rebuildSectionBody()
     }
 
@@ -3146,18 +3378,6 @@ class MainActivity : Activity(), SensorEventListener {
                 )
             }
         }
-        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-            pm != null &&
-            !pm.isIgnoringBatteryOptimizations(packageName)
-        ) {
-            missing.add(
-                Pair(
-                    AppLocale.tr(ar, "Unrestricted Battery", "البطارية بلا قيود"),
-                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply { data = pkgUri }
-                )
-            )
-        }
         return missing
     }
 
@@ -3169,11 +3389,7 @@ class MainActivity : Activity(), SensorEventListener {
         val fsi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).canUseFullScreenIntent()
         } else true
-        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
-        val batt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && pm != null) {
-            pm.isIgnoringBatteryOptimizations(packageName)
-        } else true
-        return "$exact|$overlay|$fsi|$batt"
+        return "$exact|$overlay|$fsi"
     }
 
     private fun openNextPermissionSetting(missing: List<Pair<String, Intent>>) {
@@ -3213,29 +3429,32 @@ class MainActivity : Activity(), SensorEventListener {
                 marginEnd = dp(this@MainActivity, 8)
             }
         )
-        hdr.addView(makeLabel(this, AppLocale.tr(ar, "Enable Alarm Popup Over Apps", "فعّل ظهور المنبه فوق التطبيقات"), 15f, titleCol, bold = true).apply {
+        hdr.addView(makeLabel(this, AppLocale.tr(ar, "Enable Alarm Popup Over Apps", "فعّل ظهور المنبه فوق التطبيقات"), 16.5f, titleCol, bold = true).apply {
+            setLineSpacing(0f, 1.2f)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         card.addView(hdr)
         card.addView(makeLabel(
             this,
             AppLocale.tr(ar, "Allow Display Over Apps, Exact Alarms & Battery so alarms ring and open over any app or lockscreen.", "اسمح بالظهور فوق التطبيقات والمنبهات الدقيقة والبطارية ليعمل الأذان والمنبه دائماً فوراً."),
-            13f,
+            14.5f,
             bodyCol
         ).apply {
+            setLineSpacing(0f, 1.25f)
             setPadding(0, dp(this@MainActivity, 4), 0, dp(this@MainActivity, 6))
         })
         card.addView(makeLabel(
             this,
             missing.joinToString(" · ") { it.first },
-            13f,
+            14.5f,
             titleCol,
             bold = true
         ).apply {
+            setLineSpacing(0f, 1.2f)
             setPadding(0, 0, 0, dp(this@MainActivity, 10))
         })
 
-        val allowBtn = makeLabel(this, AppLocale.tr(ar, "Allow Now", "السماح الآن") + " (" + missing.first().first + ")", 14f, Color.WHITE, bold = true).apply {
+        val allowBtn = makeLabel(this, AppLocale.tr(ar, "Allow Now", "السماح الآن") + " (" + missing.first().first + ")", 15.5f, Color.WHITE, bold = true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 10), dp(this@MainActivity, 12), dp(this@MainActivity, 10))
             background = roundBox(this@MainActivity, Color.parseColor("#D97706"), 10)
