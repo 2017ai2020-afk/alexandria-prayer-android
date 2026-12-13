@@ -39,6 +39,7 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -174,7 +175,7 @@ class MainActivity : Activity(), SensorEventListener {
     private var cachedIsFri = false
     private var cachedSrArmed = false
     private var cachedSyncLineStr = ""
-    private var cachedNextTarget: AlexandriaSchedule.NextTarget? = null
+    private var cachedNextTarget: PrayerTarget? = null
     private var cachedLeadMin = 15
     private var scheduleCacheDirty = true
 
@@ -2705,7 +2706,8 @@ class MainActivity : Activity(), SensorEventListener {
         }
 
         val minuteKey = nowMs / 60_000L
-        val targetExpired = cachedNextTarget != null && nowMs >= cachedNextTarget!!.alarmUtcMs
+        val curTarget = cachedNextTarget
+        val targetExpired = curTarget != null && nowMs >= curTarget.alarmUtcMs
         if (scheduleCacheDirty || minuteKey != cachedMinuteKey || targetExpired) {
             cachedMinuteKey = minuteKey
             scheduleCacheDirty = false

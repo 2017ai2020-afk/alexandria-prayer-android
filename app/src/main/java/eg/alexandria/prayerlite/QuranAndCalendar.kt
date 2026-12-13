@@ -2407,14 +2407,14 @@ class QuranReaderController(
         // Mushaf Paper Stage
         val paperStage = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            clipToPadding = false
+            setClipToPadding(false)
             clipChildren = false
             setPadding(dp(activity, 10), dp(activity, 10), dp(activity, 10), dp(activity, 10))
         }.also { paperStageView = it }
         val mCard = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            clipToPadding = false
+            setClipToPadding(false)
             clipChildren = false
             setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12), dp(activity, 14))
         }.also { mushafCard = it }
@@ -2473,7 +2473,7 @@ class QuranReaderController(
 
         val sContainer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            clipToPadding = false
+            setClipToPadding(false)
             clipChildren = false
         }.also { surahsContainer = it }
         mCard.addView(sContainer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -2516,7 +2516,7 @@ class QuranReaderController(
 
         val paperScroll = ScrollView(activity).apply {
             isFillViewport = true
-            clipToPadding = false
+            setClipToPadding(false)
             addView(paperStage, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
             setOnTouchListener { v, ev ->
                 if (ev.pointerCount >= 2) {
@@ -2913,7 +2913,6 @@ class QuranReaderController(
                 setHorizontallyScrolling(false)
                 maxLines = Int.MAX_VALUE
                 ellipsize = null
-                clipToPadding = false
                 setTextColor(ayahColor)
                 setLineSpacing(dp(activity, 10).toFloat(), 1.65f)
                 highlightColor = Color.TRANSPARENT
