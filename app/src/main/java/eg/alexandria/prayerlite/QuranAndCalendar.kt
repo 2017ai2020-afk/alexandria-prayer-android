@@ -1896,6 +1896,13 @@ class QuranReaderController(
     private var isLandscape = true
     private var selectedAyahKey: String? = null
 
+    private val amiriRegularTypeface: Typeface by lazy {
+        runCatching { Typeface.createFromAsset(activity.assets, "fonts/amiri_regular.ttf") }.getOrElse { Typeface.create(Typeface.SERIF, Typeface.NORMAL) }
+    }
+    private val amiriBoldTypeface: Typeface by lazy {
+        runCatching { Typeface.createFromAsset(activity.assets, "fonts/amiri_bold.ttf") }.getOrElse { Typeface.create(Typeface.SERIF, Typeface.BOLD) }
+    }
+
     private var surahTitleHeaderTv: TextView? = null
     private var subtitleHeaderTv: TextView? = null
     private var mushafCard: LinearLayout? = null
@@ -2717,8 +2724,8 @@ class QuranReaderController(
         cardFillColor = cardFill
         cardBorderColor = cardBorder
         zoomLabelTv?.text = ((zoomScale * 100f).roundToInt()).toString() + "%"
-        val ayahFontSp = 38f * zoomScale
-        val effectiveAyahDp = if (!isLandscape && activity.resources.configuration.screenWidthDp < 520) (ayahFontSp * 0.80f).coerceAtLeast(22f) else ayahFontSp
+        val ayahFontSp = 48f * zoomScale
+        val effectiveAyahDp = if (!isLandscape && activity.resources.configuration.screenWidthDp < 520) (ayahFontSp * 0.90f).coerceAtLeast(30f) else ayahFontSp
 
         mushafCard?.background = if (barsVisible) {
             roundBox(activity, cardFill, 14, cardBorder, 2)
@@ -2902,7 +2909,7 @@ class QuranReaderController(
                 textDirection = View.TEXT_DIRECTION_RTL
                 gravity = Gravity.RIGHT
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, effectiveAyahDp)
-                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                typeface = amiriRegularTypeface
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     breakStrategy = android.text.Layout.BREAK_STRATEGY_HIGH_QUALITY
                     hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
@@ -2914,7 +2921,7 @@ class QuranReaderController(
                 maxLines = Int.MAX_VALUE
                 ellipsize = null
                 setTextColor(ayahColor)
-                setLineSpacing(dp(activity, 10).toFloat(), 1.65f)
+                setLineSpacing(dp(activity, 16).toFloat(), 1.9f)
                 highlightColor = Color.TRANSPARENT
                 text = ssb
                 setPadding(dp(activity, 8), dp(activity, 2), dp(activity, 8), dp(activity, 14))
