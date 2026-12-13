@@ -2871,6 +2871,7 @@ class QuranReaderController(
                 highlightColor = Color.TRANSPARENT
                 text = ssb
                 setPadding(0, 0, 0, dp(activity, 12))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 setOnTouchListener { _, ev ->
                     if (ev.pointerCount >= 2) {
                         activePaperScroll?.requestDisallowInterceptTouchEvent(true)
