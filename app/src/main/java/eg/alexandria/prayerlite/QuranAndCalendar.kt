@@ -2068,15 +2068,14 @@ class QuranReaderController(
     private fun toggleAyahHighlight(s: Int, a: Int) {
         val k = "$s:$a"
         selectedAyahKey = if (selectedAyahKey == k) null else k
-        val removed = highlightedAyahs[k] == activeHighlightColor
-        if (removed) {
-            highlightedAyahs.remove(k)
-        } else {
+        val existed = highlightedAyahs.containsKey(k)
+        highlightedAyahs.clear()
+        if (!existed) {
             highlightedAyahs[k] = activeHighlightColor
         }
         saveHighlights()
         renderPage(currentPage)
-        if (removed) {
+        if (existed) {
             showReaderNotice(AppLocale.tr(AppLocale.isAr(activity), "Highlight removed", "تمت إزالة التظليل"))
         }
     }

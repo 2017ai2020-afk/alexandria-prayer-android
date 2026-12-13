@@ -1043,6 +1043,7 @@ class MainActivity : Activity(), SensorEventListener {
         // ============================================================
         val heroCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            layoutDirection = if (ar) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12))
             background = roundBox(this@MainActivity, pal.card, 14, pal.border, 1)
         }
@@ -1050,6 +1051,7 @@ class MainActivity : Activity(), SensorEventListener {
         // Top Row: Short Date | Calendar icon | Sync chip
         val heroTopRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            layoutDirection = if (ar) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.CENTER_VERTICAL
         }
         val dateShortFmt = SimpleDateFormat("EEE, MMM d", AppLocale.localeFor(appLang)).apply { timeZone = tz }
@@ -1064,7 +1066,11 @@ class MainActivity : Activity(), SensorEventListener {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(this@MainActivity, 6)
+                if (ar) {
+                    marginStart = dp(this@MainActivity, 6)
+                } else {
+                    marginEnd = dp(this@MainActivity, 6)
+                }
             }
         }.also { heroDateMetaTv = it }
         heroTopRow.addView(dmTv)
@@ -1079,7 +1085,11 @@ class MainActivity : Activity(), SensorEventListener {
             )
         }
         heroTopRow.addView(calBtn, LinearLayout.LayoutParams(dp(this@MainActivity, 38), dp(this@MainActivity, 38)).apply {
-            marginEnd = dp(this@MainActivity, 6)
+            if (ar) {
+                marginStart = dp(this@MainActivity, 6)
+            } else {
+                marginEnd = dp(this@MainActivity, 6)
+            }
         })
 
         val syncBtn = LinearLayout(this).apply {
@@ -1091,7 +1101,11 @@ class MainActivity : Activity(), SensorEventListener {
             addView(
                 VectorIconView(this@MainActivity, "refresh", pal.tealText, 2f),
                 LinearLayout.LayoutParams(dp(this@MainActivity, 15), dp(this@MainActivity, 15)).apply {
-                    marginEnd = dp(this@MainActivity, 5)
+                    if (ar) {
+                        marginStart = dp(this@MainActivity, 5)
+                    } else {
+                        marginEnd = dp(this@MainActivity, 5)
+                    }
                 }
             )
             addView(makeLabel(this@MainActivity, AppLocale.tr(ar, "Sync Clock", "ضبط الساعة"), 15f, pal.text, medium = true))
@@ -1102,25 +1116,36 @@ class MainActivity : Activity(), SensorEventListener {
         // Compact Place Search Row
         val searchBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            layoutDirection = if (ar) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             setPadding(dp(this@MainActivity, 8), dp(this@MainActivity, 8), dp(this@MainActivity, 8), dp(this@MainActivity, 8))
             background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
         }
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            layoutDirection = if (ar) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.CENTER_VERTICAL
         }
         val inputShell = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            layoutDirection = if (ar) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(this@MainActivity, 10), 0, dp(this@MainActivity, 4), 0)
             background = roundBox(this@MainActivity, pal.card, 10, pal.border, 1)
             layoutParams = LinearLayout.LayoutParams(0, dp(this@MainActivity, 44), 1f).apply {
-                marginEnd = dp(this@MainActivity, 6)
+                if (ar) {
+                    marginStart = dp(this@MainActivity, 6)
+                } else {
+                    marginEnd = dp(this@MainActivity, 6)
+                }
             }
             addView(
                 VectorIconView(this@MainActivity, "mappin", pal.tealText, 2f),
                 LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply {
-                    marginEnd = dp(this@MainActivity, 6)
+                    if (ar) {
+                        marginStart = dp(this@MainActivity, 6)
+                    } else {
+                        marginEnd = dp(this@MainActivity, 6)
+                    }
                 }
             )
         }
@@ -1189,7 +1214,11 @@ class MainActivity : Activity(), SensorEventListener {
                 )
             }
             inputRow.addView(resetBtn, LinearLayout.LayoutParams(dp(this@MainActivity, 42), dp(this@MainActivity, 44)).apply {
-                marginStart = dp(this@MainActivity, 6)
+                if (ar) {
+                    marginEnd = dp(this@MainActivity, 6)
+                } else {
+                    marginStart = dp(this@MainActivity, 6)
+                }
             })
         }
         searchBox.addView(inputRow)
@@ -1200,6 +1229,7 @@ class MainActivity : Activity(), SensorEventListener {
         // Exact Internet Clock Header + ? Info Button
         val clockHdrRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            layoutDirection = if (ar) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(this@MainActivity, 12), 0, dp(this@MainActivity, 2))
         }
@@ -1220,8 +1250,8 @@ class MainActivity : Activity(), SensorEventListener {
 
         val timeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.BOTTOM
             layoutDirection = View.LAYOUT_DIRECTION_LTR
+            gravity = if (ar) (Gravity.BOTTOM or Gravity.RIGHT) else (Gravity.BOTTOM or Gravity.LEFT)
         }
         val cdv = makeLabel(this, "--:--:--", 34f, pal.text, bold = true, mono = true).apply {
             includeFontPadding = false
@@ -1247,16 +1277,22 @@ class MainActivity : Activity(), SensorEventListener {
         // Next Alarm Inset Card (12dp radius, 12dp pad)
         val alarmInset = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            layoutDirection = if (ar) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12))
             background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
         }
         val ringView = CountdownRingView(this).also { countdownRingView = it }
         alarmInset.addView(ringView, LinearLayout.LayoutParams(dp(this@MainActivity, 76), dp(this@MainActivity, 76)).apply {
-            marginEnd = dp(this@MainActivity, 12)
+            if (ar) {
+                marginStart = dp(this@MainActivity, 12)
+            } else {
+                marginEnd = dp(this@MainActivity, 12)
+            }
         })
         val insetRight = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            layoutDirection = if (ar) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val cSub = makeLabel(this, AppLocale.tr(ar, "Next alarm", "المنبه القادم"), 16f, pal.subText, medium = true).apply {
