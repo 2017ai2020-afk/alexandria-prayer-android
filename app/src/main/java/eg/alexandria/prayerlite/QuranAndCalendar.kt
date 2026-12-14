@@ -733,47 +733,32 @@ class HolidayCalendarController(
         AlarmScheduler.scheduleNextReminder(context)
     }
 
-    private fun checkNotificationAccessAndNotifyUser(hasTarget: Boolean) {
+    private fun checkNotificationAndFeedback() {
         val ar = AppLocale.isAr(context)
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val permDenied = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val needsRuntime = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        if (permDenied) {
+        val notifEnabled = nm?.areNotificationsEnabled() ?: true
+        if (needsRuntime) {
             val act = context as? Activity
-            if (act != null && (act.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) || !nm.areNotificationsEnabled())) {
-                act.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 301)
-            } else if (act != null) {
-                act.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 301)
-            }
-            Toast.makeText(
-                context,
-                AppLocale.tr(ar, "Enable notifications for calendar reminders", "فعّل الإشعارات لاستلام تنبيهات التقويم"),
-                Toast.LENGTH_LONG
-            ).show()
+            act?.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 301)
+            Toast.makeText(context, AppLocale.tr(ar, "Enable notifications for calendar reminders", "فعّل الإشعارات لتنبيهات التقويم"), Toast.LENGTH_LONG).show()
             return
         }
-        if (!nm.areNotificationsEnabled()) {
-            Toast.makeText(
-                context,
-                AppLocale.tr(ar, "Enable notifications for calendar reminders", "فعّل الإشعارات لاستلام تنبيهات التقويم"),
-                Toast.LENGTH_LONG
-            ).show()
+        if (!notifEnabled) {
             runCatching {
-                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                })
+                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
             }
+            Toast.makeText(context, AppLocale.tr(ar, "Enable notifications for calendar reminders", "فعّل الإشعارات لتنبيهات التقويم"), Toast.LENGTH_LONG).show()
             return
         }
-        Toast.makeText(
-            context,
-            if (hasTarget) {
-                AppLocale.tr(ar, "Reminder scheduled", "تمت جدولة التذكير")
-            } else {
-                AppLocale.tr(ar, "No upcoming prayer slots before this date", "لا توجد صلوات قادمة قبل هذا التاريخ")
-            },
-            Toast.LENGTH_SHORT
-        ).show()
+        val target = AlexandriaSchedule.nextReminderTarget(context, SntpSync.exactInternetNowMs(context))
+        val msg = if (target == null) {
+            AppLocale.tr(ar, "No upcoming prayer slots before this date", "لا توجد مواقيت قادمة قبل هذا التاريخ")
+        } else {
+            AppLocale.tr(ar, "Reminder scheduled", "تمت جدولة التذكير")
+        }
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
     }
 
     private fun addReminder(dateKey: String, category: String, title: String) {
@@ -786,8 +771,7 @@ class HolidayCalendarController(
         val newId = System.currentTimeMillis().toString(36) + "-" + (list.size + 1)
         list.add(PinnedReminder(newId, dateKey, category, clean))
         savePinnedReminders(list)
-        val hasTarget = AlexandriaSchedule.nextReminderTarget(context, SntpSync.exactInternetNowMs(context)) != null
-        checkNotificationAccessAndNotifyUser(hasTarget)
+        checkNotificationAndFeedback()
     }
 
     private fun removeReminderById(id: String) {
@@ -828,11 +812,10 @@ class HolidayCalendarController(
         for ((k, lbl) in cats) {
             val tv = TextView(context).apply {
                 text = lbl
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                setTextColor(palette.text)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
                 gravity = Gravity.CENTER
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setPadding(dp(context, 8), dp(context, 10), dp(context, 8), dp(context, 10))
+                setPadding(dp(context, 8), dp(context, 9), dp(context, 8), dp(context, 9))
                 setOnClickListener {
                     selectedCat = k
                     refreshCatTabs()
@@ -849,7 +832,7 @@ class HolidayCalendarController(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             setTextColor(palette.text)
             setHintTextColor(palette.mutedText)
-            setPadding(dp(context, 14), dp(context, 14), dp(context, 14), dp(context, 14))
+            setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
             background = roundBox(context, palette.cardAlt, 12, palette.border, 1)
         }
         wrap.addView(noteInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -895,7 +878,7 @@ class HolidayCalendarController(
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 16), dp(context, 16), dp(context, 16), dp(context, 24))
+            setPadding(dp(context, 16), dp(context, 14), dp(context, 16), dp(context, 20))
         }
         renderContent(root, palette, place, tzId, todayKey)
         return root
@@ -953,29 +936,29 @@ class HolidayCalendarController(
         val backChip = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(context, 12), 0, dp(context, 14), 0)
-            background = roundBox(context, palette.cardAlt, 12, palette.border, 1)
+            setPadding(dp(context, 9), 0, dp(context, 10), 0)
+            background = roundBox(context, palette.cardAlt, 10, palette.border, 1)
             setOnClickListener { onClose() }
-            addView(VectorIconView(context, if (ar) "arrow_right" else "arrow_left", palette.subText, 2f), LinearLayout.LayoutParams(dp(context, 18), dp(context, 18)).apply {
-                marginEnd = dp(context, 6)
+            addView(VectorIconView(context, if (ar) "arrow_right" else "arrow_left", palette.subText, 2f), LinearLayout.LayoutParams(dp(context, 15), dp(context, 15)).apply {
+                marginEnd = dp(context, 4)
             })
-            addView(makeLabel(context, AppLocale.tr(ar, "Back", "رجوع"), 16f, palette.text, bold = true))
+            addView(makeLabel(context, AppLocale.tr(ar, "Back", "رجوع"), 15f, palette.text, bold = true))
         }
-        topBar.addView(backChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(context, 46)))
+        topBar.addView(backChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(context, 38)))
 
         val titleCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 10), 0, dp(context, 8), 0)
+            setPadding(dp(context, 8), 0, dp(context, 6), 0)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        titleCol.addView(makeLabel(context, AppLocale.tr(ar, "Holidays", "المناسبات والعطلات"), 20f, palette.text, bold = true).apply {
+        titleCol.addView(makeLabel(context, AppLocale.tr(ar, "Holidays", "المناسبات والعطلات"), 18f, palette.text, bold = true).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
         titleCol.addView(makeLabel(
             context,
             NativeHolidays.countryLabel(cc, ar) + " · " + AppLocale.trCityName(place.substringBefore(",").trim(), ar),
-            15f,
+            14f,
             palette.subText
         ).apply {
             maxLines = 1
@@ -1076,7 +1059,7 @@ class HolidayCalendarController(
                 gravity = Gravity.CENTER
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 setTextColor(if (active) palette.tealHeading else palette.mutedText)
-                setPadding(dp(context, 8), dp(context, 10), dp(context, 8), dp(context, 10))
+                setPadding(dp(context, 8), dp(context, 9), dp(context, 8), dp(context, 9))
                 background = if (active) roundBox(context, palette.card, 10) else null
                 setOnClickListener {
                     categoryFilter = fKey
@@ -1241,7 +1224,7 @@ class HolidayCalendarController(
             val dayBadge = TextView(context).apply {
                 text = day.toString()
                 textDirection = View.TEXT_DIRECTION_LTR
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * calZoom.coerceAtMost(1.45f))
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f * calZoom.coerceAtMost(1.45f))
                 typeface = Typeface.create("monospace", Typeface.BOLD)
                 setTextColor(
                     when {
@@ -1333,7 +1316,7 @@ class HolidayCalendarController(
                     }
                 }
                 for (db in dayBadgesList) {
-                    db.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f * calZoom.coerceAtMost(1.45f))
+                    db.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f * calZoom.coerceAtMost(1.45f))
                 }
                 if (calZoom > 1.04f) {
                     zoomResetChip.text = ((calZoom * 100f).roundToInt()).toString() + zoomResetSuffix
@@ -1404,7 +1387,7 @@ class HolidayCalendarController(
         val addRemBtn = Button(context).apply {
             text = AppLocale.tr(ar, "+ Reminder", "+ تذكير")
             isAllCaps = false
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
             setPadding(dp(context, 14), 0, dp(context, 14), 0)
@@ -1526,7 +1509,7 @@ class HolidayCalendarController(
             topMargin = dp(context, 10)
         })
         root.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(context, 10)
+            bottomMargin = dp(context, 18)
         })
 
         if (!apiHolidaysCache.containsKey(cacheKey)) {
@@ -1584,6 +1567,34 @@ class HolidaysFestivalsListController(
         AlarmScheduler.scheduleNextReminder(context)
     }
 
+    private fun checkNotificationAndFeedback() {
+        val ar = AppLocale.isAr(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val needsRuntime = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        val notifEnabled = nm?.areNotificationsEnabled() ?: true
+        if (needsRuntime) {
+            val act = context as? Activity
+            act?.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 301)
+            Toast.makeText(context, AppLocale.tr(ar, "Enable notifications for calendar reminders", "فعّل الإشعارات لتنبيهات التقويم"), Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!notifEnabled) {
+            runCatching {
+                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }
+            Toast.makeText(context, AppLocale.tr(ar, "Enable notifications for calendar reminders", "فعّل الإشعارات لتنبيهات التقويم"), Toast.LENGTH_LONG).show()
+            return
+        }
+        val target = AlexandriaSchedule.nextReminderTarget(context, SntpSync.exactInternetNowMs(context))
+        val msg = if (target == null) {
+            AppLocale.tr(ar, "No upcoming prayer slots before this date", "لا توجد مواقيت قادمة قبل هذا التاريخ")
+        } else {
+            AppLocale.tr(ar, "Reminder scheduled", "تمت جدولة التذكير")
+        }
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    }
+
     fun createView(palette: AppPalette, nowMs: Long, place: String, tzId: String): View {
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
             timeZone = TimeZone.getTimeZone(tzId.ifEmpty { "Africa/Cairo" })
@@ -1591,7 +1602,7 @@ class HolidaysFestivalsListController(
         val todayKey = fmt.format(Date(nowMs))
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 16), dp(context, 16), dp(context, 16), dp(context, 24))
+            setPadding(dp(context, 16), dp(context, 14), dp(context, 16), dp(context, 20))
         }
         renderList(root, palette, place, tzId, todayKey)
         return root
@@ -1750,7 +1761,7 @@ class HolidaysFestivalsListController(
                 gravity = Gravity.CENTER
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 setTextColor(if (active) palette.tealHeading else palette.mutedText)
-                setPadding(dp(context, 8), dp(context, 10), dp(context, 8), dp(context, 10))
+                setPadding(dp(context, 8), dp(context, 9), dp(context, 8), dp(context, 9))
                 background = if (active) roundBox(context, palette.card, 10) else null
                 setOnClickListener {
                     categoryFilter = fKey
@@ -1890,36 +1901,7 @@ class HolidaysFestivalsListController(
                             val newId = System.currentTimeMillis().toString(36) + "-" + (updatedPins.size + 1)
                             updatedPins.add(PinnedReminder(newId, ev.dateKey, evCat, locTitle))
                             savePinnedReminders(updatedPins)
-                            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                            ) {
-                                (context as? Activity)?.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 301)
-                                Toast.makeText(
-                                    context,
-                                    AppLocale.tr(ar, "Enable notifications for calendar reminders", "فعّل الإشعارات لاستلام تنبيهات التقويم"),
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            } else if (!nm.areNotificationsEnabled()) {
-                                Toast.makeText(
-                                    context,
-                                    AppLocale.tr(ar, "Enable notifications for calendar reminders", "فعّل الإشعارات لاستلام تنبيهات التقويم"),
-                                    Toast.LENGTH_LONG
-                                ).show()
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                    })
-                                }
-                            } else {
-                                val hasTarget = AlexandriaSchedule.nextReminderTarget(context, SntpSync.exactInternetNowMs(context)) != null
-                                Toast.makeText(
-                                    context,
-                                    if (hasTarget) AppLocale.tr(ar, "Reminder scheduled", "تمت جدولة التذكير")
-                                    else AppLocale.tr(ar, "No upcoming prayer slots before this date", "لا توجد صلوات قادمة قبل هذا التاريخ"),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
+                            checkNotificationAndFeedback()
                         }
                         renderList(root, palette, place, tzId, todayKey)
                     }
@@ -2892,22 +2874,22 @@ class QuranReaderController(
                 val bannerTv = makeLabel(activity, sBannerTitle, 21f, bannerText, bold = true).apply {
                     typeface = amiriBoldTypeface
                     gravity = Gravity.CENTER
-                    setPadding(dp(activity, 18), dp(activity, 12), dp(activity, 18), dp(activity, 12))
+                    setPadding(dp(activity, 16), dp(activity, 10), dp(activity, 16), dp(activity, 10))
                     background = roundBox(activity, bannerFill, 16, bannerBorder, 2)
                 }
                 container.addView(bannerTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp(activity, 6)
-                    bottomMargin = dp(activity, 12)
+                    topMargin = dp(activity, 4)
+                    bottomMargin = dp(activity, 10)
                 })
                 if (sNum != 1 && sNum != 9) {
-                    val bismTv = makeLabel(activity, "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ", 28f * zoomScale.coerceIn(0.9f, 1.4f), bismColor, bold = true).apply {
+                    val bismTv = makeLabel(activity, "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ", 24f * zoomScale.coerceIn(0.9f, 1.4f), bismColor, bold = true).apply {
                         typeface = amiriBoldTypeface
                         if (!isLandscape && activity.resources.configuration.screenWidthDp < 520) {
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f * zoomScale.coerceIn(0.9f, 1.4f))
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f * zoomScale.coerceIn(0.9f, 1.4f))
                         }
                         gravity = Gravity.CENTER
-                        setLineSpacing(dp(activity, 10).toFloat(), 1.65f)
-                        setPadding(0, 0, 0, dp(activity, 14))
+                        setLineSpacing(dp(activity, 8).toFloat(), 1.6f)
+                        setPadding(0, 0, 0, dp(activity, 10))
                     }
                     container.addView(bismTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
                 }
@@ -3150,9 +3132,9 @@ class QuranReaderController(
             hint = AppLocale.tr(isAr, "Search Surah name or #", "ابحث باسم السورة أو رقمها")
             setHintTextColor(Color.parseColor("#94A3B8"))
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-            setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12))
-            background = roundBox(activity, darkRowBg, 12, darkBorder, 1)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
+            setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10))
+            background = roundBox(activity, darkRowBg, 10, darkBorder, 1)
         }
         wrap.addView(searchInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(activity, 10)
@@ -3371,12 +3353,12 @@ class QuranReaderController(
                         val resumeBtn = Button(activity).apply {
                             text = AppLocale.tr(isAr, "Resume Reading", "متابعة القراءة")
                             isAllCaps = false
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                             setTextColor(Color.WHITE)
                             background = roundBox(activity, Color.parseColor("#047857"), 10)
                             setOnClickListener { goToPage(stop.first); dialog.dismiss() }
                         }
-                        stopActions.addView(resumeBtn, LinearLayout.LayoutParams(0, dp(activity, 48), 1f).apply {
+                        stopActions.addView(resumeBtn, LinearLayout.LayoutParams(0, dp(activity, 46), 1f).apply {
                             marginEnd = dp(activity, 8)
                         })
                         val clearStopBtn = LinearLayout(activity).apply {
@@ -3388,14 +3370,14 @@ class QuranReaderController(
                                 refreshIndex()
                                 renderPage(currentPage)
                             }
-                            addView(VectorIconView(activity, "trash", Color.parseColor("#FDA4AF"), 2f), LinearLayout.LayoutParams(dp(activity, 18), dp(activity, 18)))
+                            addView(VectorIconView(activity, "trash", Color.parseColor("#FDA4AF"), 2f), LinearLayout.LayoutParams(dp(activity, 16), dp(activity, 16)))
                         }
-                        stopActions.addView(clearStopBtn, LinearLayout.LayoutParams(dp(activity, 48), dp(activity, 48)))
+                        stopActions.addView(clearStopBtn, LinearLayout.LayoutParams(dp(activity, 46), dp(activity, 46)))
                     } else {
                         val markPgBtn = Button(activity).apply {
                             text = AppLocale.tr(isAr, "Mark Page", "حفظ موضع القراءة")
                             isAllCaps = false
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                             setTextColor(Color.WHITE)
                             background = roundBox(activity, tealSolid, 10)
                             setOnClickListener {
@@ -3409,7 +3391,7 @@ class QuranReaderController(
                                 refreshIndex()
                             }
                         }
-                        stopActions.addView(markPgBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 48)))
+                        stopActions.addView(markPgBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(activity, 40)))
                     }
                     addView(stopActions)
                 }

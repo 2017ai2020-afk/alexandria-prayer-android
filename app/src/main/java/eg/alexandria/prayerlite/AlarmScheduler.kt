@@ -71,7 +71,7 @@ object AlarmScheduler {
         val internetNowMs = SntpSync.exactInternetNowMs(context)
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val remIntent = Intent(context, AlarmReceiver::class.java).apply {
-            action = "eg.alexandria.prayerlite.ACTION_CALENDAR_REMINDER"
+            action = AlarmReceiver.ACTION_CALENDAR_REMINDER
             setPackage(context.packageName)
         }
         val existing = PendingIntent.getBroadcast(

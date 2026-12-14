@@ -1495,15 +1495,15 @@ object AppLocale {
             "Offline math backup" to "Perhitungan lokal offline",
             "Updating..." to "Memperbarui...",
             "Page" to "Hal.",
+            "Ayah" to "Ayat",
+            "Adhan Tone" to "Nada Azan",
             "Alarm Settings" to "Pengaturan Alarm",
             "Special stop code" to "Kode berhenti khusus",
-            "Choose Custom Ringtone" to "Pilih Nada Dering Khusus",
-            "Adhan Tone" to "Nada Azan",
+            "Choose Custom Ringtone" to "Pilih Nada Dering Kustom",
             "Notifications" to "Notifikasi",
             "Reminder scheduled" to "Pengingat dijadwalkan",
             "Enable notifications for calendar reminders" to "Aktifkan notifikasi untuk pengingat kalender",
-            "No upcoming prayer slots before this date" to "Tidak ada waktu sholat mendatang sebelum tanggal ini",
-            "Ayah" to "Ayat"
+            "No upcoming prayer slots before this date" to "Tidak ada waktu salat tersisa sebelum tanggal ini"
         ),
         "ms" to mapOf(
             "Prayer Times" to "Waktu Solat",
@@ -1723,15 +1723,15 @@ object AppLocale {
             "Offline math backup" to "Sandaran kiraan luar talian",
             "Updating..." to "Mengemas kini...",
             "Page" to "Hal.",
+            "Ayah" to "Ayat",
+            "Adhan Tone" to "Nada Azan",
             "Alarm Settings" to "Tetapan Penggera",
             "Special stop code" to "Kod henti khas",
             "Choose Custom Ringtone" to "Pilih Nada Dering Khas",
-            "Adhan Tone" to "Nada Azan",
             "Notifications" to "Notifikasi",
             "Reminder scheduled" to "Peringatan dijadualkan",
             "Enable notifications for calendar reminders" to "Aktifkan notifikasi untuk peringatan kalendar",
-            "No upcoming prayer slots before this date" to "Tiada waktu solat akan datang sebelum tarikh ini",
-            "Ayah" to "Ayat"
+            "No upcoming prayer slots before this date" to "Tiada waktu solat lagi sebelum tarikh ini"
         ),
         "tr" to mapOf(
             "Prayer Times" to "Namaz Vakitleri",
@@ -1951,15 +1951,15 @@ object AppLocale {
             "Offline math backup" to "Çevrimdışı hesap yedeği",
             "Updating..." to "Güncelleniyor...",
             "Page" to "Sayfa",
+            "Ayah" to "Ayet",
+            "Adhan Tone" to "Ezan Sesi",
             "Alarm Settings" to "Alarm Ayarları",
             "Special stop code" to "Özel durdurma kodu",
             "Choose Custom Ringtone" to "Özel Zil Sesi Seç",
-            "Adhan Tone" to "Ezan Sesi",
             "Notifications" to "Bildirimler",
             "Reminder scheduled" to "Hatırlatıcı planlandı",
             "Enable notifications for calendar reminders" to "Takvim hatırlatıcıları için bildirimleri açın",
-            "No upcoming prayer slots before this date" to "Bu tarihten önce yaklaşan vakit yok",
-            "Ayah" to "Ayet"
+            "No upcoming prayer slots before this date" to "Bu tarihten önce kalan vakit yok"
         ),
         "ur" to mapOf(
             "Prayer Times" to "اوقاتِ نماز",
@@ -2179,15 +2179,15 @@ object AppLocale {
             "Offline math backup" to "آف لائن فلکی حساب",
             "Updating..." to "اپ ڈیٹ ہو رہا ہے...",
             "Page" to "صفحہ",
+            "Ayah" to "آیت",
+            "Adhan Tone" to "اذان کا نغمہ",
             "Alarm Settings" to "الارم کی ترتیبات",
             "Special stop code" to "خصوصی اسٹاپ کوڈ",
-            "Choose Custom Ringtone" to "حسبِ منشا رنگ ٹون منتخب کریں",
-            "Adhan Tone" to "اذان کی آواز",
+            "Choose Custom Ringtone" to "اپنی پسند کی رنگ ٹون منتخب کریں",
             "Notifications" to "اطلاعات",
             "Reminder scheduled" to "یاددہانی مقرر ہو گئی",
-            "Enable notifications for calendar reminders" to "کیلنڈر یاددہانی کے لیے اطلاعات فعال کریں",
-            "No upcoming prayer slots before this date" to "اس تاریخ سے پہلے کوئی آنے والا نماز کا وقت نہیں",
-            "Ayah" to "آیت"
+            "Enable notifications for calendar reminders" to "کیلنڈر یاددہانیوں کے لیے اطلاعات آن کریں",
+            "No upcoming prayer slots before this date" to "اس تاریخ سے پہلے کوئی باقی نماز کا وقت نہیں"
         ),
         "fr" to mapOf(
             "Prayer Times" to "Heures de Prière",
@@ -2407,15 +2407,15 @@ object AppLocale {
             "Offline math backup" to "Calcul astronomique hors ligne",
             "Updating..." to "Mise à jour...",
             "Page" to "Page",
+            "Ayah" to "Verset",
+            "Adhan Tone" to "Sonnerie Adhan",
             "Alarm Settings" to "Paramètres d'alarme",
             "Special stop code" to "Code d'arrêt spécial",
-            "Choose Custom Ringtone" to "Choisir une sonnerie",
-            "Adhan Tone" to "Son d'Adhan",
+            "Choose Custom Ringtone" to "Choisir une sonnerie personnalisée",
             "Notifications" to "Notifications",
             "Reminder scheduled" to "Rappel programmé",
             "Enable notifications for calendar reminders" to "Activez les notifications pour les rappels du calendrier",
-            "No upcoming prayer slots before this date" to "Aucun horaire de prière à venir avant cette date",
-            "Ayah" to "Verset"
+            "No upcoming prayer slots before this date" to "Aucun créneau de prière avant cette date"
         ),
         "ru" to mapOf(
             "Prayer Times" to "Время молитв",
@@ -2635,15 +2635,15 @@ object AppLocale {
             "Offline math backup" to "Офлайн расчёт",
             "Updating..." to "Обновление...",
             "Page" to "Стр.",
+            "Ayah" to "Аят",
+            "Adhan Tone" to "Мелодия Азана",
             "Alarm Settings" to "Настройки будильника",
-            "Special stop code" to "Особый код остановки",
+            "Special stop code" to "Специальный код остановки",
             "Choose Custom Ringtone" to "Выбрать свою мелодию",
-            "Adhan Tone" to "Звук азана",
             "Notifications" to "Уведомления",
             "Reminder scheduled" to "Напоминание запланировано",
             "Enable notifications for calendar reminders" to "Включите уведомления для напоминаний календаря",
-            "No upcoming prayer slots before this date" to "Нет предстоящих молитв до этой даты",
-            "Ayah" to "Аят"
+            "No upcoming prayer slots before this date" to "До этой даты больше нет времени молитв"
         )
     )
 }

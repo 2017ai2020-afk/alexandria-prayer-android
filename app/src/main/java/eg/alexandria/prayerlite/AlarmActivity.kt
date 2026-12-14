@@ -539,6 +539,7 @@ object ActiveAlarmEngine {
     }
 
     private fun buildSplashView(uiCtx: Context): Pair<View, (Int, Int) -> Unit> {
+        fun Int.dp(): Int = (this * uiCtx.resources.displayMetrics.density).toInt()
         fun dp(v: Int): Int =
             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), uiCtx.resources.displayMetrics).toInt()
 
@@ -573,18 +574,18 @@ object ActiveAlarmEngine {
             orientation = LinearLayout.VERTICAL
             layoutDirection = if (isAr) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(20), dp(24), dp(20), dp(24))
+            setPadding(24.dp(), 28.dp(), 24.dp(), 28.dp())
         }
 
         if (currentAlarmMode == "adhan") {
             container.gravity = Gravity.CENTER
-            val badgeSize = dp(128)
+            val badgeSize = 128.dp()
             val logoBadge = LinearLayout(uiCtx).apply {
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
                     setColor(Color.argb(32, 255, 255, 255))
-                    cornerRadius = dp(32).toFloat()
-                    setStroke(dp(1), Color.argb(76, 255, 255, 255))
+                    cornerRadius = 32.dp().toFloat()
+                    setStroke(1.dp(), Color.argb(76, 255, 255, 255))
                 }
                 addView(ImageView(uiCtx).apply {
                     setImageResource(R.drawable.ic_launcher)
@@ -592,18 +593,18 @@ object ActiveAlarmEngine {
                     clipToOutline = true
                     outlineProvider = object : ViewOutlineProvider() {
                         override fun getOutline(view: View, outline: Outline) {
-                            outline.setRoundRect(0, 0, view.width, view.height, dp(18).toFloat())
+                            outline.setRoundRect(0, 0, view.width, view.height, 18.dp().toFloat())
                         }
                     }
-                }, LinearLayout.LayoutParams(dp(92), dp(92)))
+                }, LinearLayout.LayoutParams(92.dp(), 92.dp()))
             }
             container.addView(logoBadge, LinearLayout.LayoutParams(badgeSize, badgeSize).apply {
-                bottomMargin = dp(20)
+                bottomMargin = 20.dp()
             })
 
             container.addView(TextView(uiCtx).apply {
                 text = prayerName
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f)
                 typeface = Typeface.create("sans-serif", Typeface.BOLD)
                 letterSpacing = if (isArScript) 0f else -0.02f
                 setTextColor(Color.WHITE)
@@ -617,7 +618,7 @@ object ActiveAlarmEngine {
                     setTypeface(Typeface.DEFAULT_BOLD)
                     setTextColor(Color.parseColor("#A7F3D0"))
                     gravity = Gravity.CENTER
-                    setPadding(0, dp(4), 0, 0)
+                    setPadding(0, 4.dp(), 0, 0)
                 })
             }
             container.addView(TextView(uiCtx).apply {
@@ -626,17 +627,17 @@ object ActiveAlarmEngine {
                 setTypeface(Typeface.DEFAULT_BOLD)
                 setTextColor(Color.parseColor("#FDE68A"))
                 gravity = Gravity.CENTER
-                setPadding(0, dp(10), 0, dp(24))
+                setPadding(0, 8.dp(), 0, 24.dp())
             })
 
             val adhanTimerCard = LinearLayout(uiCtx).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(dp(20), dp(20), dp(20), dp(20))
+                setPadding(20.dp(), 20.dp(), 20.dp(), 20.dp())
                 background = GradientDrawable().apply {
                     setColor(Color.argb(28, 255, 255, 255))
-                    cornerRadius = dp(22).toFloat()
-                    setStroke(dp(1), Color.argb(64, 255, 255, 255))
+                    cornerRadius = 22.dp().toFloat()
+                    setStroke(1.dp(), Color.argb(64, 255, 255, 255))
                 }
             }
             adhanTimerCard.addView(TextView(uiCtx).apply {
@@ -654,7 +655,7 @@ object ActiveAlarmEngine {
                 textDirection = View.TEXT_DIRECTION_LTR
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
-                setPadding(0, dp(4), 0, dp(12))
+                setPadding(0, 4.dp(), 0, 12.dp())
             }
             adhanTimerCard.addView(adhanClockTv)
             val adhanProgress = ProgressBar(uiCtx, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -663,9 +664,9 @@ object ActiveAlarmEngine {
                 progressTintList = ColorStateList.valueOf(Color.parseColor("#FDE68A"))
                 progressBackgroundTintList = ColorStateList.valueOf(Color.argb(60, 255, 255, 255))
             }
-            adhanTimerCard.addView(adhanProgress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8)))
+            adhanTimerCard.addView(adhanProgress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 8.dp()))
             container.addView(adhanTimerCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(20)
+                bottomMargin = 20.dp()
             })
 
             val dismissBtn = Button(uiCtx).apply {
@@ -674,14 +675,16 @@ object ActiveAlarmEngine {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
                 setTypeface(Typeface.DEFAULT_BOLD)
                 setTextColor(Color.parseColor("#0D5F56"))
-                setPadding(dp(26), dp(14), dp(26), dp(14))
+                setPadding(24.dp(), 0, 24.dp(), 0)
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#FDE68A"))
-                    cornerRadius = dp(18).toFloat()
+                    cornerRadius = 18.dp().toFloat()
                 }
                 setOnClickListener { finishAlarmAndReschedule(uiCtx, stoppedByUser = true) }
             }
-            container.addView(dismissBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64)))
+            container.addView(dismissBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 64.dp()).apply {
+                topMargin = 4.dp()
+            })
 
             scrollView.addView(container)
             return Pair(scrollView) { sec, tot ->
@@ -711,21 +714,12 @@ object ActiveAlarmEngine {
                 }
             }, LinearLayout.LayoutParams(dp(56), dp(56)))
         }
-        container.addView(logoBadge, LinearLayout.LayoutParams(dp(84), dp(84)).apply {
-            bottomMargin = dp(18)
+        container.addView(logoBadge, LinearLayout.LayoutParams(dp(80), dp(80)).apply {
+            bottomMargin = dp(12)
         })
 
         container.addView(TextView(uiCtx).apply {
             text = AppLocale.tr(isAr, "Prayer Times", "مواقيت الصلاة")
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            includeFontPadding = false
-            setTextColor(Color.parseColor("#A7F3D0"))
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(4))
-        })
-        container.addView(TextView(uiCtx).apply {
-            text = prayerName
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             letterSpacing = if (isArScript) 0f else -0.02f
@@ -742,10 +736,10 @@ object ActiveAlarmEngine {
             isAllCaps = !isArScript
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isArScript) 16f else 14f)
             setTypeface(Typeface.DEFAULT_BOLD)
-            letterSpacing = if (isArScript) 0f else 0.16f
+            letterSpacing = if (isArScript) 0f else 0.20f
             setTextColor(Color.parseColor("#FDE68A"))
             gravity = Gravity.CENTER
-            setPadding(0, dp(6), 0, dp(16))
+            setPadding(0, 6.dp(), 0, 16.dp())
         })
 
         val detailText = when {
@@ -759,31 +753,31 @@ object ActiveAlarmEngine {
             setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(Color.parseColor("#FDE68A"))
             gravity = Gravity.CENTER
-            setPadding(dp(18), dp(12), dp(18), dp(12))
+            setPadding(16.dp(), 10.dp(), 16.dp(), 10.dp())
             background = GradientDrawable().apply {
                 setColor(Color.argb(28, 255, 255, 255))
-                cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), Color.argb(64, 255, 255, 255))
+                cornerRadius = 16.dp().toFloat()
+                setStroke(1.dp(), Color.argb(64, 255, 255, 255))
             }
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(20)
+            bottomMargin = 20.dp()
         })
 
         val clockCard = LinearLayout(uiCtx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(20), dp(20), dp(20), dp(20))
+            setPadding(20.dp(), 18.dp(), 20.dp(), 20.dp())
             background = GradientDrawable().apply {
                 setColor(Color.argb(28, 255, 255, 255))
-                cornerRadius = dp(24).toFloat()
-                setStroke(dp(1), Color.argb(64, 255, 255, 255))
+                cornerRadius = 24.dp().toFloat()
+                setStroke(1.dp(), Color.argb(64, 255, 255, 255))
             }
         }
         clockCard.addView(TextView(uiCtx).apply {
             text = AppLocale.tr(isAr, "AUTO-STOPS IN", "يتوقف تلقائياً خلال")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTypeface(Typeface.DEFAULT_BOLD)
-            letterSpacing = if (isArScript) 0f else 0.16f
+            letterSpacing = if (isArScript) 0f else 0.18f
             setTextColor(Color.parseColor("#D1FAE5"))
             gravity = Gravity.CENTER
         })
@@ -796,7 +790,7 @@ object ActiveAlarmEngine {
             textDirection = View.TEXT_DIRECTION_LTR
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(12))
+            setPadding(0, 4.dp(), 0, 12.dp())
         }
         clockCard.addView(countdownLabel)
 
@@ -806,9 +800,9 @@ object ActiveAlarmEngine {
             progressTintList = ColorStateList.valueOf(Color.parseColor("#FDE68A"))
             progressBackgroundTintList = ColorStateList.valueOf(Color.argb(60, 255, 255, 255))
         }
-        clockCard.addView(progressBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(8)))
+        clockCard.addView(progressBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 8.dp()))
         container.addView(clockCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(20)
+            bottomMargin = 20.dp()
         })
 
         container.addView(TextView(uiCtx).apply {
@@ -817,17 +811,17 @@ object ActiveAlarmEngine {
             setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(14))
+            setPadding(0, 0, 0, 14.dp())
         })
 
         val errorLabel = TextView(uiCtx).apply {
             text = AppLocale.tr(isAr, "Incorrect code — try again", "الرمز غير صحيح — حاول مجدداً")
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(Color.parseColor("#FECACA"))
             gravity = Gravity.CENTER
             visibility = View.GONE
-            setPadding(0, dp(6), 0, dp(12))
+            setPadding(0, 6.dp(), 0, 10.dp())
         }
 
         val isNumeric = expectedCode.isNotEmpty() && expectedCode.all { it.isDigit() }
@@ -841,7 +835,7 @@ object ActiveAlarmEngine {
             for (i in expectedCode.indices) {
                 val dotBox = TextView(uiCtx).apply {
                     text = if (i < enteredCode.length) "•" else ""
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
                     setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
                     fontFeatureSettings = "tnum"
                     setTextColor(Color.parseColor("#FDE68A"))
@@ -849,17 +843,17 @@ object ActiveAlarmEngine {
                     val filled = i < enteredCode.length
                     background = GradientDrawable().apply {
                         setColor(if (filled) Color.argb(65, 253, 230, 138) else Color.argb(28, 255, 255, 255))
-                        cornerRadius = dp(14).toFloat()
-                        setStroke(dp(1), if (filled) Color.parseColor("#FDE68A") else Color.argb(80, 255, 255, 255))
+                        cornerRadius = 12.dp().toFloat()
+                        setStroke(1.dp(), if (filled) Color.parseColor("#FDE68A") else Color.argb(80, 255, 255, 255))
                     }
                 }
                 dotViews.add(dotBox)
-                dotsRow.addView(dotBox, LinearLayout.LayoutParams(dp(54), dp(64)).apply {
-                    setMargins(dp(6), 0, dp(6), 0)
+                dotsRow.addView(dotBox, LinearLayout.LayoutParams(52.dp(), 54.dp()).apply {
+                    setMargins(6.dp(), 0, 6.dp(), 0)
                 })
             }
             container.addView(dotsRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(16)
+                bottomMargin = 14.dp()
             })
             container.addView(errorLabel)
 
@@ -869,8 +863,8 @@ object ActiveAlarmEngine {
                     dotViews[i].text = if (filled) "•" else ""
                     dotViews[i].background = GradientDrawable().apply {
                         setColor(if (filled) Color.argb(65, 253, 230, 138) else Color.argb(28, 255, 255, 255))
-                        cornerRadius = dp(14).toFloat()
-                        setStroke(dp(1), if (filled) Color.parseColor("#FDE68A") else Color.argb(80, 255, 255, 255))
+                        cornerRadius = 12.dp().toFloat()
+                        setStroke(1.dp(), if (filled) Color.parseColor("#FDE68A") else Color.argb(80, 255, 255, 255))
                     }
                 }
             }
@@ -909,13 +903,13 @@ object ActiveAlarmEngine {
                     val keyBtn = Button(uiCtx).apply {
                         text = lbl
                         isAllCaps = false
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (lbl == clearLbl) 18f else 28f)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (lbl == clearLbl) 18f else 26f)
                         setTypeface(Typeface.DEFAULT_BOLD)
                         setTextColor(if (lbl == clearLbl || lbl == "⌫") Color.parseColor("#FDE68A") else Color.WHITE)
                         background = GradientDrawable().apply {
                             setColor(Color.argb(34, 255, 255, 255))
-                            cornerRadius = dp(16).toFloat()
-                            setStroke(dp(1), Color.argb(55, 255, 255, 255))
+                            cornerRadius = 16.dp().toFloat()
+                            setStroke(1.dp(), Color.argb(55, 255, 255, 255))
                         }
                         setOnClickListener {
                             when (lbl) {
@@ -935,8 +929,8 @@ object ActiveAlarmEngine {
                             }
                         }
                     }
-                    rowLayout.addView(keyBtn, LinearLayout.LayoutParams(0, dp(64), 1f).apply {
-                        setMargins(dp(6), dp(6), dp(6), dp(6))
+                    rowLayout.addView(keyBtn, LinearLayout.LayoutParams(0, 64.dp(), 1f).apply {
+                        setMargins(6.dp(), 6.dp(), 6.dp(), 6.dp())
                     })
                 }
                 padWrap.addView(rowLayout)
@@ -951,11 +945,11 @@ object ActiveAlarmEngine {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 textDirection = View.TEXT_DIRECTION_LTR
                 gravity = Gravity.CENTER
-                setPadding(dp(20), dp(14), dp(20), dp(14))
+                setPadding(18.dp(), 12.dp(), 18.dp(), 12.dp())
                 background = GradientDrawable().apply {
                     setColor(Color.argb(32, 255, 255, 255))
-                    cornerRadius = dp(16).toFloat()
-                    setStroke(dp(1), Color.argb(80, 255, 255, 255))
+                    cornerRadius = 16.dp().toFloat()
+                    setStroke(1.dp(), Color.argb(80, 255, 255, 255))
                 }
             }
             val stopBtn = Button(uiCtx).apply {
@@ -966,7 +960,7 @@ object ActiveAlarmEngine {
                 setTextColor(Color.parseColor("#0D5F56"))
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor("#FDE68A"))
-                    cornerRadius = dp(16).toFloat()
+                    cornerRadius = 16.dp().toFloat()
                 }
                 setOnClickListener {
                     if (codeInput.text.toString().trim() == expectedCode) {
@@ -977,11 +971,13 @@ object ActiveAlarmEngine {
                     }
                 }
             }
-            container.addView(codeInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64)).apply {
-                bottomMargin = dp(20)
+            container.addView(codeInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 64.dp()).apply {
+                bottomMargin = 20.dp()
             })
             container.addView(errorLabel)
-            container.addView(stopBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64)))
+            container.addView(stopBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 64.dp()).apply {
+                topMargin = 10.dp()
+            })
         }
 
         scrollView.addView(container)
@@ -994,9 +990,6 @@ object ActiveAlarmEngine {
 }
 
 class AlarmActivity : Activity() {
-    private val Int.dp: Int
-        get() = (this * resources.displayMetrics.density).toInt()
-
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocale.wrapBaseContext(newBase))
     }

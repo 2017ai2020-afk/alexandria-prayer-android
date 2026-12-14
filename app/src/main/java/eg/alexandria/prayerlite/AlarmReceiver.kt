@@ -19,6 +19,7 @@ class AlarmReceiver : BroadcastReceiver() {
     companion object {
         const val NOTIF_ID = 700
         const val CHANNEL_ID = "alex_prayer_alarm_high"
+        const val ACTION_CALENDAR_REMINDER = "eg.alexandria.prayerlite.ACTION_CALENDAR_REMINDER"
 
         fun buildBalBundle(): Bundle? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ActivityOptions.makeBasic()
@@ -154,17 +155,19 @@ class AlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val alarmMode = intent.getStringExtra("alarm_mode") ?: "pre"
-        if (alarmMode == "reminder" || intent.action == "eg.alexandria.prayerlite.ACTION_CALENDAR_REMINDER") {
+        if (intent.action == ACTION_CALENDAR_REMINDER || alarmMode == "reminder") {
             val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
             val remWake = pm.newWakeLock(
                 PowerManager.PARTIAL_WAKE_LOCK,
                 "PrayerTimes:ReminderWake"
-            ).apply { acquire(5_000L) }
+            ).apply { acquire(10_000L) }
             try {
                 postCalendarReminderNotification(context, intent)
                 AlarmScheduler.scheduleNextReminder(context)
             } finally {
-                if (remWake.isHeld) runCatching { remWake.release() }
+                if (remWake.isHeld) {
+                    runCatching { remWake.release() }
+                }
             }
             return
         }
@@ -251,23 +254,14 @@ class AlarmReceiver : BroadcastReceiver() {
         val remCat = intent.getStringExtra("rem_cat") ?: "custom"
         val remTitle = intent.getStringExtra("rem_title") ?: AppLocale.trReminderCategory(remCat, isAr)
         val remSlot = intent.getStringExtra("rem_slot") ?: "Fajr"
-        val remIsToday = intent.getBooleanExtra("rem_is_today", false)
+        val isToday = intent.getBooleanExtra("rem_is_today", false)
 
         val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         val sentArr = runCatching {
             JSONArray(settings.getString("sent_reminder_keys_json", "[]") ?: "[]")
         }.getOrDefault(JSONArray())
-        var alreadySent = false
-        for (i in 0 until sentArr.length()) {
-            if (sentArr.optString(i) == remKey) {
-                alreadySent = true
-                break
-            }
-        }
-        if (!alreadySent) {
-            sentArr.put(remKey)
-            settings.edit().putString("sent_reminder_keys_json", sentArr.toString()).commit()
-        }
+        sentArr.put(remKey)
+        settings.edit().putString("sent_reminder_keys_json", sentArr.toString()).commit()
 
         val catLabel = AppLocale.trReminderCategory(remCat, isAr)
         val slotLabel = AppLocale.trPrayerName(remSlot, false, isAr)
@@ -290,37 +284,39 @@ class AlarmReceiver : BroadcastReceiver() {
                 description = AppLocale.tr(isAr, "Day-before Fajr and Maghrib notifications for pinned calendar events", "تنبيهات الفجر والمغرب قبل بيوم للمناسبات المثبّتة")
                 enableVibration(true)
                 enableLights(true)
-                setShowBadge(true)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             }
             nm.createNotificationChannel(ch)
         }
 
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(context, chId)
+            android.app.Notification.Builder(context, chId)
         } else {
             @Suppress("DEPRECATION")
-            Notification.Builder(context)
-                .setPriority(Notification.PRIORITY_HIGH)
-                .setDefaults(Notification.DEFAULT_ALL)
+            android.app.Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH)
         }
 
-        val headline = if (remIsToday) {
+        val notifTitle = if (isToday) {
             AppLocale.formatTodayReminder(remTitle, isAr)
         } else {
             AppLocale.formatTomorrowReminder(remTitle, isAr)
         }
+
+        @Suppress("DEPRECATION")
         val notif = builder
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle(headline)
+            .setContentTitle(notifTitle)
             .setContentText(AppLocale.formatReminderSub(catLabel, slotLabel, isAr))
             .setCategory(Notification.CATEGORY_REMINDER)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setDefaults(Notification.DEFAULT_ALL)
             .setContentIntent(openPending)
             .setAutoCancel(true)
             .build()
 
-        runCatching { nm.notify(800 + (remKey.hashCode() and 0x7FFF), notif) }
+        runCatching {
+            nm.notify(800 + (remKey.hashCode() and 0x7FFF), notif)
+        }
     }
 }
 
