@@ -70,7 +70,10 @@ object AlarmScheduler {
     fun scheduleNextReminder(context: Context) {
         val internetNowMs = SntpSync.exactInternetNowMs(context)
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val remIntent = Intent(context, AlarmReceiver::class.java)
+        val remIntent = Intent(context, AlarmReceiver::class.java).apply {
+            action = "eg.alexandria.prayerlite.ACTION_CALENDAR_REMINDER"
+            setPackage(context.packageName)
+        }
         val existing = PendingIntent.getBroadcast(
             context,
             REMINDER_REQ_CODE,
@@ -92,6 +95,7 @@ object AlarmScheduler {
         remIntent.putExtra("rem_title", target.title)
         remIntent.putExtra("rem_cat", target.category)
         remIntent.putExtra("rem_slot", target.slotLabel)
+        remIntent.putExtra("rem_is_today", target.isSameDay)
 
         val pending = PendingIntent.getBroadcast(
             context,
@@ -100,8 +104,13 @@ object AlarmScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms()) {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerWallMs, pending)
+        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
+        if (canExact) {
+            runCatching {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerWallMs, pending)
+            }.onFailure {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerWallMs, pending)
+            }
         } else {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerWallMs, pending)
         }

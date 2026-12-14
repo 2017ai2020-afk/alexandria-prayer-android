@@ -37,7 +37,8 @@ data class ReminderTarget(
     val category: String,
     val slotLabel: String,
     val dayBeforeKey: String,
-    val triggerUtcMs: Long
+    val triggerUtcMs: Long,
+    val isSameDay: Boolean = false
 )
 
 object AlexandriaSchedule {
@@ -609,14 +610,29 @@ object AlexandriaSchedule {
             if (id.isEmpty() || dateKey.length != 10 || title.isEmpty()) continue
 
             val dayBefore = shiftDateKey(dateKey, -1)
+            var foundDayBefore = false
             for (slot in listOf("Fajr", "Maghrib")) {
                 val rKey = "rem:" + id + ":" + slot.lowercase(Locale.US) + ":" + dayBefore
                 if (sentSet.contains(rKey)) continue
                 val triggerMs = prayerTimestampForDate(context, dayBefore, slot) ?: continue
                 if (triggerMs > internetNowMs + 1000L) {
-                    val cand = ReminderTarget(rKey, title, cat, slot, dayBefore, triggerMs)
+                    foundDayBefore = true
+                    val cand = ReminderTarget(rKey, title, cat, slot, dayBefore, triggerMs, isSameDay = false)
                     if (best == null || cand.triggerUtcMs < best.triggerUtcMs) {
                         best = cand
+                    }
+                }
+            }
+            if (!foundDayBefore) {
+                for (slot in listOf("Fajr", "Maghrib")) {
+                    val rKey = "rem:" + id + ":day_" + slot.lowercase(Locale.US) + ":" + dateKey
+                    if (sentSet.contains(rKey)) continue
+                    val triggerMs = prayerTimestampForDate(context, dateKey, slot) ?: continue
+                    if (triggerMs > internetNowMs + 1000L) {
+                        val cand = ReminderTarget(rKey, title, cat, slot, dateKey, triggerMs, isSameDay = true)
+                        if (best == null || cand.triggerUtcMs < best.triggerUtcMs) {
+                            best = cand
+                        }
                     }
                 }
             }

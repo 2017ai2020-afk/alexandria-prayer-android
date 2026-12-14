@@ -487,6 +487,17 @@ object AppLocale {
         else -> "Tomorrow: $title"
     }
 
+    fun formatTodayReminder(title: String, ar: Boolean): String = when (if (ar) "ar" else activeLang) {
+        "ar" -> "اليوم: $title"
+        "id" -> "Hari ini: $title"
+        "ms" -> "Hari ini: $title"
+        "tr" -> "Bugün: $title"
+        "ur" -> "آج: $title"
+        "fr" -> "Aujourd'hui : $title"
+        "ru" -> "Сегодня: $title"
+        else -> "Today: $title"
+    }
+
     fun formatReminderSub(catLabel: String, slotLabel: String, ar: Boolean): String = when (if (ar) "ar" else activeLang) {
         "ar" -> "$catLabel · تنبيه $slotLabel قبل الموعد"
         "id" -> "$catLabel · Pengingat $slotLabel sehari sebelumnya"
@@ -1484,6 +1495,14 @@ object AppLocale {
             "Offline math backup" to "Perhitungan lokal offline",
             "Updating..." to "Memperbarui...",
             "Page" to "Hal.",
+            "Alarm Settings" to "Pengaturan Alarm",
+            "Special stop code" to "Kode berhenti khusus",
+            "Choose Custom Ringtone" to "Pilih Nada Dering Khusus",
+            "Adhan Tone" to "Nada Azan",
+            "Notifications" to "Notifikasi",
+            "Reminder scheduled" to "Pengingat dijadwalkan",
+            "Enable notifications for calendar reminders" to "Aktifkan notifikasi untuk pengingat kalender",
+            "No upcoming prayer slots before this date" to "Tidak ada waktu sholat mendatang sebelum tanggal ini",
             "Ayah" to "Ayat"
         ),
         "ms" to mapOf(
@@ -1704,6 +1723,14 @@ object AppLocale {
             "Offline math backup" to "Sandaran kiraan luar talian",
             "Updating..." to "Mengemas kini...",
             "Page" to "Hal.",
+            "Alarm Settings" to "Tetapan Penggera",
+            "Special stop code" to "Kod henti khas",
+            "Choose Custom Ringtone" to "Pilih Nada Dering Khas",
+            "Adhan Tone" to "Nada Azan",
+            "Notifications" to "Notifikasi",
+            "Reminder scheduled" to "Peringatan dijadualkan",
+            "Enable notifications for calendar reminders" to "Aktifkan notifikasi untuk peringatan kalendar",
+            "No upcoming prayer slots before this date" to "Tiada waktu solat akan datang sebelum tarikh ini",
             "Ayah" to "Ayat"
         ),
         "tr" to mapOf(
@@ -1924,6 +1951,14 @@ object AppLocale {
             "Offline math backup" to "Çevrimdışı hesap yedeği",
             "Updating..." to "Güncelleniyor...",
             "Page" to "Sayfa",
+            "Alarm Settings" to "Alarm Ayarları",
+            "Special stop code" to "Özel durdurma kodu",
+            "Choose Custom Ringtone" to "Özel Zil Sesi Seç",
+            "Adhan Tone" to "Ezan Sesi",
+            "Notifications" to "Bildirimler",
+            "Reminder scheduled" to "Hatırlatıcı planlandı",
+            "Enable notifications for calendar reminders" to "Takvim hatırlatıcıları için bildirimleri açın",
+            "No upcoming prayer slots before this date" to "Bu tarihten önce yaklaşan vakit yok",
             "Ayah" to "Ayet"
         ),
         "ur" to mapOf(
@@ -2144,6 +2179,14 @@ object AppLocale {
             "Offline math backup" to "آف لائن فلکی حساب",
             "Updating..." to "اپ ڈیٹ ہو رہا ہے...",
             "Page" to "صفحہ",
+            "Alarm Settings" to "الارم کی ترتیبات",
+            "Special stop code" to "خصوصی اسٹاپ کوڈ",
+            "Choose Custom Ringtone" to "حسبِ منشا رنگ ٹون منتخب کریں",
+            "Adhan Tone" to "اذان کی آواز",
+            "Notifications" to "اطلاعات",
+            "Reminder scheduled" to "یاددہانی مقرر ہو گئی",
+            "Enable notifications for calendar reminders" to "کیلنڈر یاددہانی کے لیے اطلاعات فعال کریں",
+            "No upcoming prayer slots before this date" to "اس تاریخ سے پہلے کوئی آنے والا نماز کا وقت نہیں",
             "Ayah" to "آیت"
         ),
         "fr" to mapOf(
@@ -2364,6 +2407,14 @@ object AppLocale {
             "Offline math backup" to "Calcul astronomique hors ligne",
             "Updating..." to "Mise à jour...",
             "Page" to "Page",
+            "Alarm Settings" to "Paramètres d'alarme",
+            "Special stop code" to "Code d'arrêt spécial",
+            "Choose Custom Ringtone" to "Choisir une sonnerie",
+            "Adhan Tone" to "Son d'Adhan",
+            "Notifications" to "Notifications",
+            "Reminder scheduled" to "Rappel programmé",
+            "Enable notifications for calendar reminders" to "Activez les notifications pour les rappels du calendrier",
+            "No upcoming prayer slots before this date" to "Aucun horaire de prière à venir avant cette date",
             "Ayah" to "Verset"
         ),
         "ru" to mapOf(
@@ -2584,6 +2635,14 @@ object AppLocale {
             "Offline math backup" to "Офлайн расчёт",
             "Updating..." to "Обновление...",
             "Page" to "Стр.",
+            "Alarm Settings" to "Настройки будильника",
+            "Special stop code" to "Особый код остановки",
+            "Choose Custom Ringtone" to "Выбрать свою мелодию",
+            "Adhan Tone" to "Звук азана",
+            "Notifications" to "Уведомления",
+            "Reminder scheduled" to "Напоминание запланировано",
+            "Enable notifications for calendar reminders" to "Включите уведомления для напоминаний календаря",
+            "No upcoming prayer slots before this date" to "Нет предстоящих молитв до этой даты",
             "Ayah" to "Аят"
         )
     )
@@ -2649,7 +2708,7 @@ fun makeLabel(
         val effectiveSp = if (curScale > maxFontScale) sp * (maxFontScale / curScale) else sp
         setTextSize(TypedValue.COMPLEX_UNIT_SP, effectiveSp)
     } else {
-        textSize = sp
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
     }
     setTextColor(color)
     typeface = when {
