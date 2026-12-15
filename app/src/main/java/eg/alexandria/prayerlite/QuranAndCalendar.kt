@@ -891,7 +891,7 @@ class HolidayCalendarController(
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 14))
+            setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 12))
         }
         renderContent(root, palette, place, tzId, todayKey)
         return root
@@ -1143,7 +1143,7 @@ class HolidayCalendarController(
         card.addView(legendOuter)
 
         // Connected 7-Column Month Grid inside 12dp bordered HorizontalScrollView with 2-Finger Pinch Zoom
-        val baseGridPx = (context.resources.displayMetrics.widthPixels - dp(context, 46)).coerceAtLeast(dp(context, 280))
+        val baseGridPx = (context.resources.displayMetrics.widthPixels - dp(context, 42)).coerceAtLeast(dp(context, 280))
         val weekRowCells = ArrayList<View>()
         val dayBadgesList = ArrayList<TextView>()
 
@@ -1628,7 +1628,7 @@ class HolidaysFestivalsListController(
         val todayKey = fmt.format(Date(nowMs))
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 14))
+            setPadding(dp(context, 8), dp(context, 6), dp(context, 8), dp(context, 12))
         }
         renderList(root, palette, place, tzId, todayKey)
         return root
@@ -1952,7 +1952,7 @@ class HolidaysFestivalsListController(
                 }
             }
         }
-        root.addView(card)
+        root.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
     }
 }
 
@@ -2057,7 +2057,7 @@ class QuranReaderController(
                 alpha = 0f
                 animate().alpha(1f).setDuration(220L).start()
             }
-            paperStageView?.setPadding(dp(activity, 10), dp(activity, 10), dp(activity, 10), dp(activity, 10))
+            paperStageView?.setPadding(dp(activity, 6), dp(activity, 8), dp(activity, 6), dp(activity, 8))
             mushafCard?.setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12), dp(activity, 14))
             mushafCard?.background = roundBox(activity, cardFillColor, 14, cardBorderColor, 2)
             scheduleAutoFade()
@@ -2483,7 +2483,7 @@ class QuranReaderController(
 
         ctrlScroll.addView(ctrlRow)
         topHeader.addView(ctrlScroll)
-        studioRoot.addView(topHeader)
+        studioRoot.addView(topHeader, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val hDiv = dividerLine(activity, slateBorder).also { headerDividerView = it }
         studioRoot.addView(hDiv)
 
@@ -2492,7 +2492,7 @@ class QuranReaderController(
             orientation = LinearLayout.VERTICAL
             setClipToPadding(false)
             clipChildren = false
-            setPadding(dp(activity, 10), dp(activity, 10), dp(activity, 10), dp(activity, 10))
+            setPadding(dp(activity, 6), dp(activity, 8), dp(activity, 6), dp(activity, 8))
         }.also { paperStageView = it }
         val mCard = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -2691,7 +2691,7 @@ class QuranReaderController(
         footer.addView(prevBtn)
         footer.addView(centerPg)
         footer.addView(nextBtn)
-        studioRoot.addView(footer)
+        studioRoot.addView(footer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         val toastPill = makeLabel(activity, "", 14f, Color.WHITE, bold = true).apply {
             visibility = View.GONE

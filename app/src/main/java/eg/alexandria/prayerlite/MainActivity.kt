@@ -978,12 +978,15 @@ class MainActivity : Activity(), SensorEventListener {
         contentContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = dirMode
-            setPadding(dp(this@MainActivity, 18), dp(this@MainActivity, 22), dp(this@MainActivity, 18), dp(this@MainActivity, 64))
+            setPadding(0, dp(this@MainActivity, 6), 0, dp(this@MainActivity, 56))
         }
         contentScroll = ScrollView(this).apply {
-            isFillViewport = false
+            isFillViewport = true
             visibility = if (isQuran) View.GONE else View.VISIBLE
-            addView(contentContainer)
+            addView(contentContainer, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
         }
         quranHost = FrameLayout(this).apply {
             visibility = if (isQuran) View.VISIBLE else View.GONE
@@ -1032,7 +1035,10 @@ class MainActivity : Activity(), SensorEventListener {
                 }
                 bottomNavBar.addView(item, LinearLayout.LayoutParams(0, dp(this@MainActivity, 56), 1f))
             }
-            rootScaffold.addView(bottomNavBar)
+            rootScaffold.addView(bottomNavBar, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(this@MainActivity, 56)
+            ))
         }
 
         rebuildSectionBody()
@@ -1076,7 +1082,8 @@ class MainActivity : Activity(), SensorEventListener {
                         nowMs,
                         AlexandriaSchedule.savedPlaceName(this),
                         AlexandriaSchedule.savedTimezone(this)
-                    )
+                    ),
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 )
             }
             "holidaysList" -> {
@@ -1087,7 +1094,8 @@ class MainActivity : Activity(), SensorEventListener {
                         nowMs,
                         AlexandriaSchedule.savedPlaceName(this),
                         AlexandriaSchedule.savedTimezone(this)
-                    )
+                    ),
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 )
             }
             else -> buildScheduleUi(pal)
@@ -1099,7 +1107,7 @@ class MainActivity : Activity(), SensorEventListener {
         val ar = isAr()
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 14))
+            setPadding(dp(this@MainActivity, 8), dp(this@MainActivity, 6), dp(this@MainActivity, 8), dp(this@MainActivity, 12))
         }
         addPermissionBannerIfNeeded(wrap, pal)
 
@@ -1777,8 +1785,8 @@ class MainActivity : Activity(), SensorEventListener {
             addPrayerRow("Isha", todayRow.optString("Isha", "18:21"), showDividerAfter = false)
         }
 
-        wrap.addView(listCard)
-        contentContainer.addView(wrap)
+        wrap.addView(listCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        contentContainer.addView(wrap, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         updateLiveScheduleViews()
     }
 
@@ -1787,7 +1795,7 @@ class MainActivity : Activity(), SensorEventListener {
         val prefs = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 16))
+            setPadding(dp(this@MainActivity, 8), dp(this@MainActivity, 6), dp(this@MainActivity, 8), dp(this@MainActivity, 14))
         }
         addPermissionBannerIfNeeded(wrap, pal)
 
@@ -2467,8 +2475,8 @@ class MainActivity : Activity(), SensorEventListener {
             mainCard.addView(battRow)
         }
 
-        wrap.addView(mainCard)
-        contentContainer.addView(wrap)
+        wrap.addView(mainCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        contentContainer.addView(wrap, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
     }
 
     private fun cardinalDirection(deg: Float): String {
@@ -2490,7 +2498,7 @@ class MainActivity : Activity(), SensorEventListener {
 
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 14))
+            setPadding(dp(this@MainActivity, 8), dp(this@MainActivity, 6), dp(this@MainActivity, 8), dp(this@MainActivity, 12))
         }
 
         val card = LinearLayout(this).apply {
@@ -2676,8 +2684,8 @@ class MainActivity : Activity(), SensorEventListener {
         }.also { qiblaSensorNoteTv = it }
         card.addView(qNote)
 
-        wrap.addView(card)
-        contentContainer.addView(wrap)
+        wrap.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        contentContainer.addView(wrap, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         lastCompassUiHeading = -999f
         cachedQiblaMetaKey = ""
         refreshCompassVisuals()

@@ -39,6 +39,7 @@ import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -573,7 +574,7 @@ object ActiveAlarmEngine {
             orientation = LinearLayout.VERTICAL
             layoutDirection = if (isAr) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(20), dp(24), dp(20), dp(24))
+            setPadding(dp(12), dp(20), dp(12), dp(20))
         }
 
         if (currentAlarmMode == "adhan") {
@@ -684,7 +685,7 @@ object ActiveAlarmEngine {
             }
             container.addView(dismissBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-            scrollView.addView(container)
+            scrollView.addView(container, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
             return Pair(scrollView) { sec, tot ->
                 adhanProgress.max = tot.coerceAtLeast(1)
                 adhanProgress.progress = sec.coerceIn(0, tot.coerceAtLeast(1))
@@ -978,7 +979,7 @@ object ActiveAlarmEngine {
             })
         }
 
-        scrollView.addView(container)
+        scrollView.addView(container, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         return Pair(scrollView) { sec, tot ->
             progressBar.max = tot.coerceAtLeast(1)
             progressBar.progress = sec.coerceIn(0, tot.coerceAtLeast(1))
