@@ -610,22 +610,22 @@ object AlexandriaSchedule {
             if (id.isEmpty() || dateKey.length != 10 || title.isEmpty()) continue
 
             val dayBefore = shiftDateKey(dateKey, -1)
-            var foundDayBeforeFuture = false
+            var foundDayBeforeSlot = false
             for (slot in listOf("Fajr", "Maghrib")) {
                 val rKey = "rem:" + id + ":" + slot.lowercase(Locale.US) + ":" + dayBefore
-                if (sentSet.contains(rKey)) continue
                 val triggerMs = prayerTimestampForDate(context, dayBefore, slot) ?: continue
                 if (triggerMs > internetNowMs + 1000L) {
-                    foundDayBeforeFuture = true
+                    foundDayBeforeSlot = true
+                    if (sentSet.contains(rKey)) continue
                     val cand = ReminderTarget(rKey, title, cat, slot, dayBefore, triggerMs, isSameDay = false)
                     if (best == null || cand.triggerUtcMs < best.triggerUtcMs) {
                         best = cand
                     }
                 }
             }
-            if (!foundDayBeforeFuture) {
+            if (!foundDayBeforeSlot) {
                 for (slot in listOf("Fajr", "Maghrib")) {
-                    val rKey = "rem:" + id + ":" + slot.lowercase(Locale.US) + ":" + dateKey
+                    val rKey = "rem:" + id + ":today:" + slot.lowercase(Locale.US) + ":" + dateKey
                     if (sentSet.contains(rKey)) continue
                     val triggerMs = prayerTimestampForDate(context, dateKey, slot) ?: continue
                     if (triggerMs > internetNowMs + 1000L) {

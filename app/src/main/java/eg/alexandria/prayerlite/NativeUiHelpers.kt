@@ -1360,6 +1360,11 @@ object AppLocale {
             "Plays at prayer time" to "Diputar saat waktu sholat",
             "Plays in full" to "Diputar penuh",
             "Per-Prayer Tone" to "Nada Per Sholat",
+            "Adhan Tone" to "Nada Azan",
+            "Notifications" to "Notifikasi",
+            "Reminder scheduled" to "Pengingat dijadwalkan",
+            "Enable notifications for calendar reminders" to "Aktifkan notifikasi untuk pengingat kalender",
+            "No upcoming prayer slots before this date" to "Tidak ada waktu sholat tersisa sebelum tanggal ini",
             "Per-Prayer Adhan" to "Azan Per Sholat",
             "Set a custom Adhan or chime for each daily prayer." to "Atur Azan khusus untuk setiap sholat harian.",
             "Override per prayer" to "Atur khusus per sholat",
@@ -1495,15 +1500,7 @@ object AppLocale {
             "Offline math backup" to "Perhitungan lokal offline",
             "Updating..." to "Memperbarui...",
             "Page" to "Hal.",
-            "Ayah" to "Ayat",
-            "Adhan Tone" to "Nada Azan",
-            "Alarm Settings" to "Pengaturan Alarm",
-            "Special stop code" to "Kode berhenti khusus",
-            "Choose Custom Ringtone" to "Pilih Nada Dering Kustom",
-            "Notifications" to "Notifikasi",
-            "Reminder scheduled" to "Pengingat dijadwalkan",
-            "Enable notifications for calendar reminders" to "Aktifkan notifikasi untuk pengingat kalender",
-            "No upcoming prayer slots before this date" to "Tidak ada waktu salat tersisa sebelum tanggal ini"
+            "Ayah" to "Ayat"
         ),
         "ms" to mapOf(
             "Prayer Times" to "Waktu Solat",
@@ -1588,6 +1585,11 @@ object AppLocale {
             "Plays at prayer time" to "Dimainkan pada waktu solat",
             "Plays in full" to "Dimainkan penuh",
             "Per-Prayer Tone" to "Nada Setiap Solat",
+            "Adhan Tone" to "Nada Azan",
+            "Notifications" to "Pemberitahuan",
+            "Reminder scheduled" to "Peringatan dijadwalkan",
+            "Enable notifications for calendar reminders" to "Aktifkan pemberitahuan untuk peringatan kalendar",
+            "No upcoming prayer slots before this date" to "Tiada waktu solat akan datang sebelum tarikh ini",
             "Per-Prayer Adhan" to "Azan Setiap Solat",
             "Set a custom Adhan or chime for each daily prayer." to "Tetapkan Azan khas untuk setiap solat.",
             "Override per prayer" to "Tetapkan ikut solat",
@@ -1723,15 +1725,7 @@ object AppLocale {
             "Offline math backup" to "Sandaran kiraan luar talian",
             "Updating..." to "Mengemas kini...",
             "Page" to "Hal.",
-            "Ayah" to "Ayat",
-            "Adhan Tone" to "Nada Azan",
-            "Alarm Settings" to "Tetapan Penggera",
-            "Special stop code" to "Kod henti khas",
-            "Choose Custom Ringtone" to "Pilih Nada Dering Khas",
-            "Notifications" to "Notifikasi",
-            "Reminder scheduled" to "Peringatan dijadualkan",
-            "Enable notifications for calendar reminders" to "Aktifkan notifikasi untuk peringatan kalendar",
-            "No upcoming prayer slots before this date" to "Tiada waktu solat lagi sebelum tarikh ini"
+            "Ayah" to "Ayat"
         ),
         "tr" to mapOf(
             "Prayer Times" to "Namaz Vakitleri",
@@ -1816,6 +1810,11 @@ object AppLocale {
             "Plays at prayer time" to "Namaz vaktinde çalar",
             "Plays in full" to "Tam çalar",
             "Per-Prayer Tone" to "Vakte Özel Ses",
+            "Adhan Tone" to "Ezan Sesi",
+            "Notifications" to "Bildirimler",
+            "Reminder scheduled" to "Hatırlatıcı planlandı",
+            "Enable notifications for calendar reminders" to "Takvim hatırlatıcıları için bildirimleri açın",
+            "No upcoming prayer slots before this date" to "Bu tarihten önce kalan namaz vakti yok",
             "Per-Prayer Adhan" to "Her Vakit İçin Ezan",
             "Set a custom Adhan or chime for each daily prayer." to "Her günlük vakit için özel ezan veya zil seçin.",
             "Override per prayer" to "Vakte göre özelleştir",
@@ -1951,15 +1950,7 @@ object AppLocale {
             "Offline math backup" to "Çevrimdışı hesap yedeği",
             "Updating..." to "Güncelleniyor...",
             "Page" to "Sayfa",
-            "Ayah" to "Ayet",
-            "Adhan Tone" to "Ezan Sesi",
-            "Alarm Settings" to "Alarm Ayarları",
-            "Special stop code" to "Özel durdurma kodu",
-            "Choose Custom Ringtone" to "Özel Zil Sesi Seç",
-            "Notifications" to "Bildirimler",
-            "Reminder scheduled" to "Hatırlatıcı planlandı",
-            "Enable notifications for calendar reminders" to "Takvim hatırlatıcıları için bildirimleri açın",
-            "No upcoming prayer slots before this date" to "Bu tarihten önce kalan vakit yok"
+            "Ayah" to "Ayet"
         ),
         "ur" to mapOf(
             "Prayer Times" to "اوقاتِ نماز",
@@ -2044,6 +2035,11 @@ object AppLocale {
             "Plays at prayer time" to "نماز کے وقت بجتی ہے",
             "Plays in full" to "مکمل بجتی ہے",
             "Per-Prayer Tone" to "ہر نماز کی الگ آواز",
+            "Adhan Tone" to "اذان کی آواز",
+            "Notifications" to "اطلاعات",
+            "Reminder scheduled" to "یاددہانی مقرر ہوگئی",
+            "Enable notifications for calendar reminders" to "کیلنڈر یاددہانیوں کے لیے اطلاعات فعال کریں",
+            "No upcoming prayer slots before this date" to "اس تاریخ سے پہلے کوئی نماز کا وقت باقی نہیں",
             "Per-Prayer Adhan" to "ہر نماز کی اذان",
             "Set a custom Adhan or chime for each daily prayer." to "ہر نماز کے لیے اپنی پسند کی اذان مقرر کریں۔",
             "Override per prayer" to "نماز کے لحاظ سے منتخب کریں",
@@ -2179,15 +2175,7 @@ object AppLocale {
             "Offline math backup" to "آف لائن فلکی حساب",
             "Updating..." to "اپ ڈیٹ ہو رہا ہے...",
             "Page" to "صفحہ",
-            "Ayah" to "آیت",
-            "Adhan Tone" to "اذان کا نغمہ",
-            "Alarm Settings" to "الارم کی ترتیبات",
-            "Special stop code" to "خصوصی اسٹاپ کوڈ",
-            "Choose Custom Ringtone" to "اپنی پسند کی رنگ ٹون منتخب کریں",
-            "Notifications" to "اطلاعات",
-            "Reminder scheduled" to "یاددہانی مقرر ہو گئی",
-            "Enable notifications for calendar reminders" to "کیلنڈر یاددہانیوں کے لیے اطلاعات آن کریں",
-            "No upcoming prayer slots before this date" to "اس تاریخ سے پہلے کوئی باقی نماز کا وقت نہیں"
+            "Ayah" to "آیت"
         ),
         "fr" to mapOf(
             "Prayer Times" to "Heures de Prière",
@@ -2272,6 +2260,11 @@ object AppLocale {
             "Plays at prayer time" to "Joue à l'heure de prière",
             "Plays in full" to "Joue en entier",
             "Per-Prayer Tone" to "Son par prière",
+            "Adhan Tone" to "Son de l'Adhan",
+            "Notifications" to "Notifications",
+            "Reminder scheduled" to "Rappel programmé",
+            "Enable notifications for calendar reminders" to "Activez les notifications pour les rappels du calendrier",
+            "No upcoming prayer slots before this date" to "Aucun créneau de prière à venir avant cette date",
             "Per-Prayer Adhan" to "Adhan par prière",
             "Set a custom Adhan or chime for each daily prayer." to "Choisissez un Adhan pour chaque prière.",
             "Override per prayer" to "Personnaliser par prière",
@@ -2407,15 +2400,7 @@ object AppLocale {
             "Offline math backup" to "Calcul astronomique hors ligne",
             "Updating..." to "Mise à jour...",
             "Page" to "Page",
-            "Ayah" to "Verset",
-            "Adhan Tone" to "Sonnerie Adhan",
-            "Alarm Settings" to "Paramètres d'alarme",
-            "Special stop code" to "Code d'arrêt spécial",
-            "Choose Custom Ringtone" to "Choisir une sonnerie personnalisée",
-            "Notifications" to "Notifications",
-            "Reminder scheduled" to "Rappel programmé",
-            "Enable notifications for calendar reminders" to "Activez les notifications pour les rappels du calendrier",
-            "No upcoming prayer slots before this date" to "Aucun créneau de prière avant cette date"
+            "Ayah" to "Verset"
         ),
         "ru" to mapOf(
             "Prayer Times" to "Время молитв",
@@ -2500,6 +2485,11 @@ object AppLocale {
             "Plays at prayer time" to "Звучит в начале молитвы",
             "Plays in full" to "Звучит полностью",
             "Per-Prayer Tone" to "Звук для каждой молитвы",
+            "Adhan Tone" to "Звук азана",
+            "Notifications" to "Уведомления",
+            "Reminder scheduled" to "Напоминание запланировано",
+            "Enable notifications for calendar reminders" to "Включите уведомления для напоминаний календаря",
+            "No upcoming prayer slots before this date" to "Нет оставшихся молитв до этой даты",
             "Per-Prayer Adhan" to "Азан для каждой молитвы",
             "Set a custom Adhan or chime for each daily prayer." to "Выберите свой Азан для каждой молитвы.",
             "Override per prayer" to "Настроить отдельно",
@@ -2635,15 +2625,7 @@ object AppLocale {
             "Offline math backup" to "Офлайн расчёт",
             "Updating..." to "Обновление...",
             "Page" to "Стр.",
-            "Ayah" to "Аят",
-            "Adhan Tone" to "Мелодия Азана",
-            "Alarm Settings" to "Настройки будильника",
-            "Special stop code" to "Специальный код остановки",
-            "Choose Custom Ringtone" to "Выбрать свою мелодию",
-            "Notifications" to "Уведомления",
-            "Reminder scheduled" to "Напоминание запланировано",
-            "Enable notifications for calendar reminders" to "Включите уведомления для напоминаний календаря",
-            "No upcoming prayer slots before this date" to "До этой даты больше нет времени молитв"
+            "Ayah" to "Аят"
         )
     )
 }
@@ -2708,7 +2690,7 @@ fun makeLabel(
         val effectiveSp = if (curScale > maxFontScale) sp * (maxFontScale / curScale) else sp
         setTextSize(TypedValue.COMPLEX_UNIT_SP, effectiveSp)
     } else {
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+        textSize = sp
     }
     setTextColor(color)
     typeface = when {

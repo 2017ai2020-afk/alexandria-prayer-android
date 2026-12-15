@@ -69,6 +69,7 @@ object AlarmScheduler {
 
     fun scheduleNextReminder(context: Context) {
         val internetNowMs = SntpSync.exactInternetNowMs(context)
+        AlexandriaSchedule.ensureDefaultSchedule(context, internetNowMs)
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val remIntent = Intent(context, AlarmReceiver::class.java).apply {
             action = AlarmReceiver.ACTION_CALENDAR_REMINDER
@@ -104,15 +105,14 @@ object AlarmScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
-        if (canExact) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()) {
             runCatching {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerWallMs, pending)
             }.onFailure {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerWallMs, pending)
+                runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerWallMs, pending) }
             }
         } else {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerWallMs, pending)
+            runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerWallMs, pending) }
         }
     }
 }
