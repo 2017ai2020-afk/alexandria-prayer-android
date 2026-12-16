@@ -509,6 +509,25 @@ object AppLocale {
         else -> "$catLabel · $slotLabel reminder before event"
     }
 
+    fun formatReminderScheduleLine(catLabel: String, isSameDay: Boolean, timesCsv: String, ar: Boolean): String {
+        val dayStr = if (isSameDay) tr(ar, "Same Day", "في نفس اليوم") else tr(ar, "Day Before", "قبل الموعد بيوم")
+        return if (timesCsv.isNotEmpty()) "$catLabel · $dayStr · $timesCsv" else "$catLabel · $dayStr"
+    }
+
+    fun formatReminderDialogInfo(isSameDay: Boolean, timesCsv: String, ar: Boolean): String {
+        val dayStr = if (isSameDay) tr(ar, "Same Day", "في نفس اليوم") else tr(ar, "Day Before", "قبل الموعد بيوم")
+        return when (if (ar) "ar" else activeLang) {
+            "ar" -> "منبه التقويم: $dayStr ($timesCsv)"
+            "id" -> "Alarm kalender: $dayStr ($timesCsv)"
+            "ms" -> "Penggera kalendar: $dayStr ($timesCsv)"
+            "tr" -> "Takvim alarmı: $dayStr ($timesCsv)"
+            "ur" -> "کیلنڈر الارم: $dayStr ($timesCsv)"
+            "fr" -> "Alarme calendrier : $dayStr ($timesCsv)"
+            "ru" -> "Будильник календаря: $dayStr ($timesCsv)"
+            else -> "Calendar alarm: $dayStr ($timesCsv)"
+        }
+    }
+
     fun formatQuranSub(pageNum: Int, juz: Int, ar: Boolean): String = when (if (ar) "ar" else activeLang) {
         "ar" -> "ص $pageNum/604 · جزء $juz"
         "id" -> "Hal. $pageNum/604 · Juz $juz"
@@ -1500,7 +1519,34 @@ object AppLocale {
             "Offline math backup" to "Perhitungan lokal offline",
             "Updating..." to "Memperbarui...",
             "Page" to "Hal.",
-            "Ayah" to "Ayat"
+            "Ayah" to "Ayat",
+            "Calendar Reminder" to "Pengingat Kalender",
+            "Reminder Alarm Settings" to "Pengaturan Alarm Pengingat",
+            "Reminder Alarm Tone" to "Nada Alarm Pengingat",
+            "Reminder Day" to "Hari Pengingat",
+            "Day Before" to "Sehari Sebelumnya",
+            "Same Day" to "Hari yang Sama",
+            "Ring Duration" to "Durasi Dering",
+            "Daily Alarm Times" to "Waktu Alarm Harian",
+            "+ Add Time" to "+ Tambah Waktu",
+            "Reminder alarm scheduled" to "Alarm pengingat dijadwalkan",
+            "No upcoming reminder alarm slots" to "Tidak ada jadwal alarm mendatang",
+            "Schedules alarms for pinned holidays & calendar reminders using the Pre-Prayer alarm engine." to "Menjadwalkan alarm untuk hari libur & pengingat yang disematkan menggunakan mesin alarm Pra-Sholat.",
+            "Default (Pre-Prayer Tone)" to "Bawaan (Nada Sebelum Sholat)",
+            "Customize Alarm" to "Sesuaikan Alarm",
+            "Custom Time(s)" to "Waktu Khusus",
+            "Custom Tone" to "Nada Khusus",
+            "Using global times" to "Menggunakan waktu global",
+            "Default (Global)" to "Bawaan (Global)",
+            "Pin All" to "Sematkan Semua",
+            "Unpin All" to "Lepas Semua",
+            "Pinned all items" to "Semua item disematkan",
+            "Unpinned all items" to "Semua item dilepas",
+            "Custom" to "Khusus",
+            "Tomorrow" to "Besok",
+            "2m" to "2m",
+            "4m" to "4m",
+            "6m" to "6m"
         ),
         "ms" to mapOf(
             "Prayer Times" to "Waktu Solat",
@@ -1725,7 +1771,34 @@ object AppLocale {
             "Offline math backup" to "Sandaran kiraan luar talian",
             "Updating..." to "Mengemas kini...",
             "Page" to "Hal.",
-            "Ayah" to "Ayat"
+            "Ayah" to "Ayat",
+            "Calendar Reminder" to "Peringatan Kalendar",
+            "Reminder Alarm Settings" to "Tetapan Penggera Peringatan",
+            "Reminder Alarm Tone" to "Nada Penggera Peringatan",
+            "Reminder Day" to "Hari Peringatan",
+            "Day Before" to "Sehari Sebelum",
+            "Same Day" to "Hari Sama",
+            "Ring Duration" to "Tempoh Deringan",
+            "Daily Alarm Times" to "Masa Penggera Harian",
+            "+ Add Time" to "+ Tambah Masa",
+            "Reminder alarm scheduled" to "Penggera peringatan dijadualkan",
+            "No upcoming reminder alarm slots" to "Tiada slot penggera akan datang",
+            "Schedules alarms for pinned holidays & calendar reminders using the Pre-Prayer alarm engine." to "Menjadualkan penggera untuk cuti & peringatan yang disemat menggunakan enjin penggera Pra-Solat.",
+            "Default (Pre-Prayer Tone)" to "Lalai (Nada Sebelum Solat)",
+            "Customize Alarm" to "Sesuaikan Penggera",
+            "Custom Time(s)" to "Masa Khas",
+            "Custom Tone" to "Nada Khas",
+            "Using global times" to "Mengguna masa global",
+            "Default (Global)" to "Lalai (Global)",
+            "Pin All" to "Semat Semua",
+            "Unpin All" to "Nyahsemat Semua",
+            "Pinned all items" to "Semua item disemat",
+            "Unpinned all items" to "Semua item dinyahsemat",
+            "Custom" to "Khas",
+            "Tomorrow" to "Esok",
+            "2m" to "2m",
+            "4m" to "4m",
+            "6m" to "6m"
         ),
         "tr" to mapOf(
             "Prayer Times" to "Namaz Vakitleri",
@@ -1950,7 +2023,34 @@ object AppLocale {
             "Offline math backup" to "Çevrimdışı hesap yedeği",
             "Updating..." to "Güncelleniyor...",
             "Page" to "Sayfa",
-            "Ayah" to "Ayet"
+            "Ayah" to "Ayet",
+            "Calendar Reminder" to "Takvim Hatırlatıcısı",
+            "Reminder Alarm Settings" to "Hatırlatıcı Alarm Ayarları",
+            "Reminder Alarm Tone" to "Hatırlatıcı Alarm Sesi",
+            "Reminder Day" to "Hatırlatma Günü",
+            "Day Before" to "Bir Gün Önce",
+            "Same Day" to "Aynı Gün",
+            "Ring Duration" to "Çalma Süresi",
+            "Daily Alarm Times" to "Günlük Alarm Saatleri",
+            "+ Add Time" to "+ Saat Ekle",
+            "Reminder alarm scheduled" to "Hatırlatıcı alarmı planlandı",
+            "No upcoming reminder alarm slots" to "Yaklaşan hatırlatıcı alarmı yok",
+            "Schedules alarms for pinned holidays & calendar reminders using the Pre-Prayer alarm engine." to "Sabitlenen tatil ve takvim hatırlatıcıları için Namaz Öncesi alarm motoruyla alarm kurar.",
+            "Default (Pre-Prayer Tone)" to "Varsayılan (Ön Uyarı Sesi)",
+            "Customize Alarm" to "Alarmı Özelleştir",
+            "Custom Time(s)" to "Özel Saatler",
+            "Custom Tone" to "Özel Ses",
+            "Using global times" to "Genel saatler kullanılıyor",
+            "Default (Global)" to "Varsayılan (Genel)",
+            "Pin All" to "Tümünü Sabitle",
+            "Unpin All" to "Tümünü Kaldır",
+            "Pinned all items" to "Tümü sabitlendi",
+            "Unpinned all items" to "Tümü kaldırıldı",
+            "Custom" to "Özel",
+            "Tomorrow" to "Yarın",
+            "2m" to "2 dk",
+            "4m" to "4 dk",
+            "6m" to "6 dk"
         ),
         "ur" to mapOf(
             "Prayer Times" to "اوقاتِ نماز",
@@ -2175,7 +2275,34 @@ object AppLocale {
             "Offline math backup" to "آف لائن فلکی حساب",
             "Updating..." to "اپ ڈیٹ ہو رہا ہے...",
             "Page" to "صفحہ",
-            "Ayah" to "آیت"
+            "Ayah" to "آیت",
+            "Calendar Reminder" to "کیلنڈر یاددہانی",
+            "Reminder Alarm Settings" to "یاددہانی الارم کی ترتیبات",
+            "Reminder Alarm Tone" to "یاددہانی الارم کی آواز",
+            "Reminder Day" to "یاددہانی کا دن",
+            "Day Before" to "ایک دن پہلے",
+            "Same Day" to "اسی دن",
+            "Ring Duration" to "بجنے کی مدت",
+            "Daily Alarm Times" to "روزانہ الارم کے اوقات",
+            "+ Add Time" to "+ وقت شامل کریں",
+            "Reminder alarm scheduled" to "یاددہانی الارم مقرر ہو گیا",
+            "No upcoming reminder alarm slots" to "آئندہ کوئی الارم وقت باقی نہیں",
+            "Schedules alarms for pinned holidays & calendar reminders using the Pre-Prayer alarm engine." to "محفوظ تعطیلات اور کیلنڈر یاددہانیوں کے لیے نماز سے پہلے کے الارم انجن سے الارم مقرر کرتا ہے۔",
+            "Default (Pre-Prayer Tone)" to "بنیادی (نماز سے پہلے کی دھن)",
+            "Customize Alarm" to "الارم حسبِ منشا بنائیں",
+            "Custom Time(s)" to "مخصوص اوقات",
+            "Custom Tone" to "مخصوص آواز",
+            "Using global times" to "عام اوقات استعمال ہو رہے ہیں",
+            "Default (Global)" to "بنیادی (عام)",
+            "Pin All" to "سب محفوظ کریں",
+            "Unpin All" to "سب ہٹائیں",
+            "Pinned all items" to "سب محفوظ ہو گئے",
+            "Unpinned all items" to "سب ہٹا دیے گئے",
+            "Custom" to "مخصوص",
+            "Tomorrow" to "کل",
+            "2m" to "2 منٹ",
+            "4m" to "4 منٹ",
+            "6m" to "6 منٹ"
         ),
         "fr" to mapOf(
             "Prayer Times" to "Heures de Prière",
@@ -2400,7 +2527,34 @@ object AppLocale {
             "Offline math backup" to "Calcul astronomique hors ligne",
             "Updating..." to "Mise à jour...",
             "Page" to "Page",
-            "Ayah" to "Verset"
+            "Ayah" to "Verset",
+            "Calendar Reminder" to "Rappel Calendrier",
+            "Reminder Alarm Settings" to "Réglages Alarme Rappel",
+            "Reminder Alarm Tone" to "Sonnerie Alarme Rappel",
+            "Reminder Day" to "Jour du rappel",
+            "Day Before" to "La veille",
+            "Same Day" to "Le jour même",
+            "Ring Duration" to "Durée de sonnerie",
+            "Daily Alarm Times" to "Heures d'alarme",
+            "+ Add Time" to "+ Ajouter heure",
+            "Reminder alarm scheduled" to "Alarme de rappel programmée",
+            "No upcoming reminder alarm slots" to "Aucun créneau d'alarme à venir",
+            "Schedules alarms for pinned holidays & calendar reminders using the Pre-Prayer alarm engine." to "Programme les alarmes de rappels et jours fériés avec le moteur d'alarme pré-prière.",
+            "Default (Pre-Prayer Tone)" to "Défaut (Son avant prière)",
+            "Customize Alarm" to "Personnaliser l'alarme",
+            "Custom Time(s)" to "Heures personnalisées",
+            "Custom Tone" to "Son personnalisé",
+            "Using global times" to "Utilise les heures globales",
+            "Default (Global)" to "Par défaut (Global)",
+            "Pin All" to "Tout épingler",
+            "Unpin All" to "Tout désépingler",
+            "Pinned all items" to "Tous les éléments épinglés",
+            "Unpinned all items" to "Tous les éléments retirés",
+            "Custom" to "Personnalisé",
+            "Tomorrow" to "Demain",
+            "2m" to "2m",
+            "4m" to "4m",
+            "6m" to "6m"
         ),
         "ru" to mapOf(
             "Prayer Times" to "Время молитв",
@@ -2625,7 +2779,34 @@ object AppLocale {
             "Offline math backup" to "Офлайн расчёт",
             "Updating..." to "Обновление...",
             "Page" to "Стр.",
-            "Ayah" to "Аят"
+            "Ayah" to "Аят",
+            "Calendar Reminder" to "Напоминание календаря",
+            "Reminder Alarm Settings" to "Настройки будильника напоминаний",
+            "Reminder Alarm Tone" to "Мелодия напоминания",
+            "Reminder Day" to "День напоминания",
+            "Day Before" to "Накануне",
+            "Same Day" to "В тот же день",
+            "Ring Duration" to "Длительность",
+            "Daily Alarm Times" to "Время будильника",
+            "+ Add Time" to "+ Добавить время",
+            "Reminder alarm scheduled" to "Будильник напоминания запланирован",
+            "No upcoming reminder alarm slots" to "Нет предстоящих срабатываний",
+            "Schedules alarms for pinned holidays & calendar reminders using the Pre-Prayer alarm engine." to "Устанавливает будильники для праздников и напоминаний через движок будильника до молитвы.",
+            "Default (Pre-Prayer Tone)" to "По умолч. (Сигнал до молитвы)",
+            "Customize Alarm" to "Настроить будильник",
+            "Custom Time(s)" to "Своё время",
+            "Custom Tone" to "Своя мелодия",
+            "Using global times" to "Общее расписание",
+            "Default (Global)" to "По умолч. (Общий)",
+            "Pin All" to "Закрепить все",
+            "Unpin All" to "Открепить все",
+            "Pinned all items" to "Все закреплены",
+            "Unpinned all items" to "Все откреплены",
+            "Custom" to "Своё",
+            "Tomorrow" to "Завтра",
+            "2m" to "2м",
+            "4m" to "4м",
+            "6m" to "6м"
         )
     )
 }
@@ -3539,6 +3720,14 @@ object TonePreviewPlayer {
         val prefs = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         val uriStr = when {
             slotKey == "default-adhan" -> if (presetTone == "custom") prefs.getString("default_adhan_uri", null) else null
+            slotKey == "reminder" -> {
+                val rSel = prefs.getString("rem_tone_sel", "default") ?: "default"
+                when (rSel) {
+                    "reminder-custom", "custom" -> prefs.getString("rem_tone_uri", null)
+                    "default" -> if ((prefs.getString("selected_tone", "medina") ?: "medina") == "custom") prefs.getString("ringtone_uri", null) else null
+                    else -> null
+                }
+            }
             slotKey.startsWith("prayer-") -> {
                 val pid = slotKey.removePrefix("prayer-")
                 val sel = prefs.getString("adhan_sel_" + pid, "default") ?: "default"
@@ -3557,6 +3746,10 @@ object TonePreviewPlayer {
 
         val effectiveTone = when {
             slotKey == "default-adhan" -> presetTone
+            slotKey == "reminder" -> {
+                val rSel = prefs.getString("rem_tone_sel", "default") ?: "default"
+                if (rSel == "default") prefs.getString("selected_tone", "medina") ?: "medina" else rSel
+            }
             slotKey.startsWith("prayer-") -> {
                 val pid = slotKey.removePrefix("prayer-")
                 val sel = prefs.getString("adhan_sel_" + pid, "default") ?: "default"
@@ -3565,6 +3758,44 @@ object TonePreviewPlayer {
             else -> presetTone
         }
 
+        playResolved(context, effectiveTone, uriStr, maxVolPct, onEnded)
+    }
+
+    fun playCustomUriOrPreset(
+        context: Context,
+        toneSel: String,
+        customUriStr: String?,
+        maxVolPct: Int,
+        onEnded: () -> Unit
+    ) {
+        stop()
+        val prefs = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val uriStr: String?
+        val effectiveTone: String
+        when (toneSel) {
+            "reminder-custom", "custom" -> {
+                uriStr = customUriStr
+                effectiveTone = "medina"
+            }
+            "default" -> {
+                playSlotOrPreset(context, "reminder", "medina", maxVolPct, onEnded)
+                return
+            }
+            else -> {
+                uriStr = null
+                effectiveTone = toneSel
+            }
+        }
+        playResolved(context, effectiveTone, uriStr, maxVolPct, onEnded)
+    }
+
+    private fun playResolved(
+        context: Context,
+        effectiveTone: String,
+        uriStr: String?,
+        maxVolPct: Int,
+        onEnded: () -> Unit
+    ) {
         val gain = (maxVolPct.coerceIn(20, 100) / 100f)
 
         if (!uriStr.isNullOrEmpty()) {

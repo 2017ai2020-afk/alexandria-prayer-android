@@ -72,7 +72,6 @@ object AlarmScheduler {
         AlexandriaSchedule.ensureDefaultSchedule(context, internetNowMs)
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val remIntent = Intent(context, AlarmReceiver::class.java).apply {
-            action = AlarmReceiver.ACTION_CALENDAR_REMINDER
             setPackage(context.packageName)
         }
         val existing = PendingIntent.getBroadcast(
@@ -92,11 +91,15 @@ object AlarmScheduler {
         val triggerWallMs = System.currentTimeMillis() + delayMs
 
         remIntent.putExtra("alarm_mode", "reminder")
+        remIntent.putExtra("prayer_name", target.title)
+        remIntent.putExtra("prayer_time_str", target.timeDisplay)
+        remIntent.putExtra("reminder_title", target.title)
+        remIntent.putExtra("reminder_details", target.details)
+        remIntent.putExtra("duration_minutes", target.durationMin)
         remIntent.putExtra("rem_key", target.key)
-        remIntent.putExtra("rem_title", target.title)
-        remIntent.putExtra("rem_cat", target.category)
-        remIntent.putExtra("rem_slot", target.slotLabel)
-        remIntent.putExtra("rem_is_today", target.isSameDay)
+        remIntent.putExtra("rem_tone_sel", target.toneSel)
+        remIntent.putExtra("rem_tone_uri", target.toneUri)
+        remIntent.putExtra("alarm_target_utc_ms", target.triggerUtcMs)
 
         val pending = PendingIntent.getBroadcast(
             context,
@@ -105,11 +108,18 @@ object AlarmScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val showPending = PendingIntent.getActivity(
+            context,
+            REMINDER_REQ_CODE + 1,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()) {
             runCatching {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerWallMs, pending)
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerWallMs, showPending), pending)
             }.onFailure {
-                runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerWallMs, pending) }
+                runCatching { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerWallMs, pending) }
             }
         } else {
             runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerWallMs, pending) }

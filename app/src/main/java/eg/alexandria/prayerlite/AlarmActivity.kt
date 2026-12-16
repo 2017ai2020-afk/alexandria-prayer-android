@@ -64,11 +64,17 @@ class AlarmForegroundService : Service() {
         val rawName = intent?.getStringExtra("prayer_name") ?: "Prayer"
         val prayerTimeStr = intent?.getStringExtra("prayer_time_str") ?: ""
         val alarmMode = intent?.getStringExtra("alarm_mode") ?: "pre"
+        val reminderTitle = intent?.getStringExtra("reminder_title") ?: ""
+        val reminderDetails = intent?.getStringExtra("reminder_details") ?: ""
+        val remToneSel = intent?.getStringExtra("rem_tone_sel") ?: ""
+        val remToneUri = intent?.getStringExtra("rem_tone_uri") ?: ""
         val settings = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         val leadMin = intent?.getIntExtra("lead_minutes", settings.getInt("lead_minutes", 15))
             ?: settings.getInt("lead_minutes", 15)
-        val durationMin = intent?.getIntExtra("duration_minutes", settings.getInt("duration_minutes", 2))
-            ?: settings.getInt("duration_minutes", 2)
+        val durationMin = intent?.getIntExtra(
+            "duration_minutes",
+            if (alarmMode == "reminder") settings.getInt("rem_duration_minutes", 4) else settings.getInt("duration_minutes", 2)
+        ) ?: if (alarmMode == "reminder") settings.getInt("rem_duration_minutes", 4) else settings.getInt("duration_minutes", 2)
 
         val notif = AlarmReceiver.buildAlarmNotification(
             this,
@@ -76,7 +82,11 @@ class AlarmForegroundService : Service() {
             prayerTimeStr,
             leadMin,
             alarmMode,
-            durationMin
+            durationMin,
+            reminderTitle,
+            reminderDetails,
+            remToneSel,
+            remToneUri
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -105,7 +115,11 @@ class AlarmForegroundService : Service() {
                 alarmMode,
                 leadMin,
                 durationMin,
-                showOverlayNow = showOverlayNow
+                showOverlayNow = showOverlayNow,
+                reminderTitle = reminderTitle,
+                reminderDetails = reminderDetails,
+                remToneSel = remToneSel,
+                remToneUri = remToneUri
             )
         }
         return START_NOT_STICKY
@@ -144,6 +158,10 @@ object ActiveAlarmEngine {
     private var currentPrayerId = "Prayer"
     private var currentRawName = "Prayer"
     private var currentPrayerTimeStr = ""
+    private var currentReminderTitle = ""
+    private var currentReminderDetails = ""
+    private var currentReminderToneSel = ""
+    private var currentReminderToneUri = ""
     private var currentLeadMin = 15
     private var currentDurationSec = 120
     private var totalTimerSec = 120
@@ -198,7 +216,11 @@ object ActiveAlarmEngine {
         alarmMode: String,
         leadMin: Int,
         rawDur: Int,
-        showOverlayNow: Boolean
+        showOverlayNow: Boolean,
+        reminderTitle: String = "",
+        reminderDetails: String = "",
+        remToneSel: String = "",
+        remToneUri: String = ""
     ) {
         val appCtx = context.applicationContext
         if (isPlaying && !isDismissed) {
@@ -214,10 +236,14 @@ object ActiveAlarmEngine {
         currentRawName = rawName
         currentPrayerTimeStr = prayerTimeStr
         currentAlarmMode = alarmMode
+        currentReminderTitle = reminderTitle
+        currentReminderDetails = reminderDetails
+        currentReminderToneSel = remToneSel
+        currentReminderToneUri = remToneUri
         currentPrayerId = rawName.substringBefore(" ").trim()
         val prefs = appCtx.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         currentLeadMin = leadMin.coerceIn(5, 60)
-        val durationMin = if (rawDur == 4 || rawDur == 6) rawDur else 2
+        val durationMin = if (rawDur == 2 || rawDur == 4 || rawDur == 6) rawDur else 2
         currentDurationSec = durationMin * 60
         enteredCode = ""
 
@@ -240,20 +266,32 @@ object ActiveAlarmEngine {
         val maxVolPct = prefs.getInt("max_volume", 85).coerceIn(20, 100)
         val gentleFade = prefs.getBoolean("gentle_fade_in", true)
 
-        val uri: Uri? = if (alarmMode == "adhan") {
-            val prayerSel = prefs.getString("adhan_sel_" + currentPrayerId, "default") ?: "default"
-            val prayerCustomStr = prefs.getString("prayer_uri_" + currentPrayerId, null)
-            val defaultAdhanStr = prefs.getString("default_adhan_uri", null)
-            when {
-                prayerSel == "prayer-custom" && !prayerCustomStr.isNullOrEmpty() -> Uri.parse(prayerCustomStr)
-                prayerSel == "default" && defAdhanTone == "custom" && !defaultAdhanStr.isNullOrEmpty() -> Uri.parse(defaultAdhanStr)
-                else -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        val uri: Uri? = when (alarmMode) {
+            "adhan" -> {
+                val prayerSel = prefs.getString("adhan_sel_" + currentPrayerId, "default") ?: "default"
+                val prayerCustomStr = prefs.getString("prayer_uri_" + currentPrayerId, null)
+                val defaultAdhanStr = prefs.getString("default_adhan_uri", null)
+                when {
+                    prayerSel == "prayer-custom" && !prayerCustomStr.isNullOrEmpty() -> Uri.parse(prayerCustomStr)
+                    prayerSel == "default" && defAdhanTone == "custom" && !defaultAdhanStr.isNullOrEmpty() -> Uri.parse(defaultAdhanStr)
+                    else -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                }
             }
-        } else {
-            if (selectedTone == "custom" && !ringtoneStr.isNullOrEmpty()) {
-                Uri.parse(ringtoneStr)
-            } else {
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            "reminder" -> {
+                val effSel = if (currentReminderToneSel.isNotEmpty()) currentReminderToneSel else (prefs.getString("rem_tone_sel", "default") ?: "default")
+                val effUri = currentReminderToneUri.ifEmpty { prefs.getString("rem_tone_uri", null) ?: "" }
+                when {
+                    (effSel == "custom" || effSel == "reminder-custom") && effUri.isNotEmpty() -> Uri.parse(effUri)
+                    effSel == "default" && selectedTone == "custom" && !ringtoneStr.isNullOrEmpty() -> Uri.parse(ringtoneStr)
+                    else -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                }
+            }
+            else -> {
+                if (selectedTone == "custom" && !ringtoneStr.isNullOrEmpty()) {
+                    Uri.parse(ringtoneStr)
+                } else {
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                }
             }
         }
 
@@ -718,8 +756,12 @@ object ActiveAlarmEngine {
         })
 
         container.addView(TextView(uiCtx).apply {
-            text = AppLocale.tr(isAr, "Prayer Times", "مواقيت الصلاة")
-            textSize = 28f
+            text = if (currentAlarmMode == "reminder") {
+                currentReminderTitle.ifEmpty { AppLocale.tr(isAr, "Calendar Reminder", "تذكير التقويم") }
+            } else {
+                AppLocale.tr(isAr, "Prayer Times", "مواقيت الصلاة")
+            }
+            textSize = if (currentAlarmMode == "reminder") 26f else 28f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             letterSpacing = if (isArScript) 0f else -0.02f
             includeFontPadding = false
@@ -727,10 +769,10 @@ object ActiveAlarmEngine {
             gravity = Gravity.CENTER
         })
         container.addView(TextView(uiCtx).apply {
-            text = if (currentAlarmMode == "sunrise-backup") {
-                AppLocale.tr(isAr, "Wake up before sunrise", "استيقظ قبل الشروق")
-            } else {
-                AppLocale.tr(isAr, "Get ready to pray", "استعد للصلاة")
+            text = when (currentAlarmMode) {
+                "reminder" -> AppLocale.tr(isAr, "Calendar Reminder", "تذكير التقويم")
+                "sunrise-backup" -> AppLocale.tr(isAr, "Wake up before sunrise", "استيقظ قبل الشروق")
+                else -> AppLocale.tr(isAr, "Get ready to pray", "استعد للصلاة")
             }
             isAllCaps = !isArScript
             textSize = if (isArScript) 14.5f else 12.5f
@@ -742,6 +784,9 @@ object ActiveAlarmEngine {
         })
 
         val detailText = when {
+            currentAlarmMode == "reminder" -> currentReminderDetails.ifEmpty {
+                if (currentPrayerTimeStr.isNotEmpty()) currentPrayerTimeStr else placeName
+            }
             isTest -> AppLocale.tr(isAr, "Test Alarm", "منبه تجريبي") + " · " + placeName
             currentAlarmMode == "sunrise-backup" -> AppLocale.tr(isAr, "Sunrise Backup", "منبه احتياطي للشروق") + " (⁦" + currentPrayerTimeStr + "⁩)"
             else -> AppLocale.formatMinutesBeforePrayer(currentLeadMin, prayerName, currentPrayerTimeStr, isAr)
@@ -1022,11 +1067,17 @@ class AlarmActivity : Activity() {
         val rawName = intent?.getStringExtra("prayer_name") ?: "Prayer"
         val prayerTimeStr = intent?.getStringExtra("prayer_time_str") ?: ""
         val alarmMode = intent?.getStringExtra("alarm_mode") ?: "pre"
+        val reminderTitle = intent?.getStringExtra("reminder_title") ?: ""
+        val reminderDetails = intent?.getStringExtra("reminder_details") ?: ""
+        val remToneSel = intent?.getStringExtra("rem_tone_sel") ?: ""
+        val remToneUri = intent?.getStringExtra("rem_tone_uri") ?: ""
         val prefs = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         val leadMin = intent?.getIntExtra("lead_minutes", prefs.getInt("lead_minutes", 15))
             ?: prefs.getInt("lead_minutes", 15)
-        val rawDur = intent?.getIntExtra("duration_minutes", prefs.getInt("duration_minutes", 2))
-            ?: prefs.getInt("duration_minutes", 2)
+        val rawDur = intent?.getIntExtra(
+            "duration_minutes",
+            if (alarmMode == "reminder") prefs.getInt("rem_duration_minutes", 4) else prefs.getInt("duration_minutes", 2)
+        ) ?: if (alarmMode == "reminder") prefs.getInt("rem_duration_minutes", 4) else prefs.getInt("duration_minutes", 2)
 
         if (!ActiveAlarmEngine.isActive()) {
             ActiveAlarmEngine.startOrUpdate(
@@ -1036,7 +1087,11 @@ class AlarmActivity : Activity() {
                 alarmMode,
                 leadMin,
                 rawDur,
-                showOverlayNow = false
+                showOverlayNow = false,
+                reminderTitle = reminderTitle,
+                reminderDetails = reminderDetails,
+                remToneSel = remToneSel,
+                remToneUri = remToneUri
             )
             val svcIntent = Intent(this, AlarmForegroundService::class.java).apply {
                 action = AlarmForegroundService.ACTION_START
@@ -1045,6 +1100,10 @@ class AlarmActivity : Activity() {
                 putExtra("lead_minutes", leadMin)
                 putExtra("alarm_mode", alarmMode)
                 putExtra("duration_minutes", rawDur)
+                putExtra("reminder_title", reminderTitle)
+                putExtra("reminder_details", reminderDetails)
+                putExtra("rem_tone_sel", remToneSel)
+                putExtra("rem_tone_uri", remToneUri)
                 putExtra("already_started", true)
             }
             runCatching {

@@ -1,13 +1,11 @@
 package eg.alexandria.prayerlite
 
-import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.NotificationManager
+import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
@@ -18,7 +16,6 @@ import android.icu.util.TimeZone as IcuTimeZone
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
 import android.text.Editable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -72,7 +69,11 @@ data class PinnedReminder(
     val id: String,
     val dateKey: String,
     val category: String, // vacation | festival | custom
-    val title: String
+    val title: String,
+    val customTimes: List<String> = emptyList(),
+    val customToneSel: String = "default",
+    val customToneUri: String = "",
+    val customToneName: String = ""
 )
 
 data class HijriParts(val day: Int, val month: Int, val year: Int, val monthName: String, val label: String)
@@ -710,8 +711,20 @@ class HolidayCalendarController(
             val dk = o.optString("dateKey", "")
             val cat = o.optString("category", "custom")
             val title = o.optString("title", "").trim()
+            val customTimes = ArrayList<String>()
+            o.optJSONArray("customTimes")?.let { ctArr ->
+                for (k in 0 until ctArr.length()) {
+                    val t = ctArr.optString(k, "").trim()
+                    if (t.matches(Regex("^\d{2}:\d{2}$")) && !customTimes.contains(t)) {
+                        customTimes.add(t)
+                    }
+                }
+            }
+            val customToneSel = o.optString("customToneSel", "default").ifEmpty { "default" }
+            val customToneUri = o.optString("customToneUri", "")
+            val customToneName = o.optString("customToneName", "")
             if (id.isNotEmpty() && dk.length == 10 && title.isNotEmpty()) {
-                list.add(PinnedReminder(id, dk, cat, title))
+                list.add(PinnedReminder(id, dk, cat, title, customTimes.take(3), customToneSel, customToneUri, customToneName))
             }
         }
         return list
@@ -720,61 +733,58 @@ class HolidayCalendarController(
     private fun savePinnedReminders(list: List<PinnedReminder>) {
         val arr = JSONArray()
         for (r in list) {
-            arr.put(
-                JSONObject()
-                    .put("id", r.id)
-                    .put("dateKey", r.dateKey)
-                    .put("category", r.category)
-                    .put("title", r.title)
-            )
+            val ctArr = JSONArray()
+            for (t in r.customTimes.take(3)) ctArr.put(t)
+            val obj = JSONObject()
+                .put("id", r.id)
+                .put("dateKey", r.dateKey)
+                .put("category", r.category)
+                .put("title", r.title)
+            if (ctArr.length() > 0) obj.put("customTimes", ctArr)
+            if (r.customToneSel != "default") obj.put("customToneSel", r.customToneSel)
+            if (r.customToneUri.isNotEmpty()) obj.put("customToneUri", r.customToneUri)
+            if (r.customToneName.isNotEmpty()) obj.put("customToneName", r.customToneName)
+            arr.put(obj)
         }
         context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
             .edit().putString("pinned_reminders_json", arr.toString()).commit()
         AlarmScheduler.scheduleNextReminder(context)
     }
 
-    private fun checkNotificationAndFeedback() {
+    private fun pruneSentKeysForIds(removedIds: Set<String>) {
+        if (removedIds.isEmpty()) return
+        val prefs = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val raw = prefs.getString("sent_reminder_keys_json", null) ?: return
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return
+        val kept = JSONArray()
+        for (i in 0 until arr.length()) {
+            val k = arr.optString(i, "")
+            val matchesRemoved = removedIds.any { id -> k.startsWith("rem:" + id + ":") }
+            if (!matchesRemoved && k.isNotEmpty()) kept.put(k)
+        }
+        prefs.edit().putString("sent_reminder_keys_json", kept.toString()).commit()
+    }
+
+    private fun checkAlarmScheduleFeedback() {
         val ar = AppLocale.isAr(context)
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val postMissing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        if (postMissing) {
-            val act = context as? Activity
-            if (act != null) {
-                act.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 301)
-            }
-            Toast.makeText(
-                context,
-                AppLocale.tr(ar, "Enable notifications for calendar reminders", "فعّل الإشعارات لتنبيهات التقويم"),
-                Toast.LENGTH_SHORT
-            ).show()
-            return
-        }
-        if (!nm.areNotificationsEnabled()) {
-            Toast.makeText(
-                context,
-                AppLocale.tr(ar, "Enable notifications for calendar reminders", "فعّل الإشعارات لتنبيهات التقويم"),
-                Toast.LENGTH_SHORT
-            ).show()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                runCatching {
-                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                    })
-                }
-            }
-            return
-        }
         val scheduled = AlexandriaSchedule.nextReminderTarget(context, SntpSync.exactInternetNowMs(context))
         val msg = if (scheduled != null) {
-            AppLocale.tr(ar, "Reminder scheduled", "تم جدولة التنبيه")
+            AppLocale.tr(ar, "Reminder alarm scheduled", "تمت جدولة منبه التذكير")
         } else {
-            AppLocale.tr(ar, "No upcoming prayer slots before this date", "لا توجد صلوات قادمة قبل هذا التاريخ")
+            AppLocale.tr(ar, "No upcoming reminder alarm slots", "لا توجد مواعيد قادمة لمنبه التذكير")
         }
         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
     }
 
-    private fun addReminder(dateKey: String, category: String, title: String) {
+    private fun addReminder(
+        dateKey: String,
+        category: String,
+        title: String,
+        customTimes: List<String> = emptyList(),
+        customToneSel: String = "default",
+        customToneUri: String = "",
+        customToneName: String = ""
+    ) {
         val clean = title.trim().take(120)
         if (clean.isEmpty()) return
         val list = readPinnedReminders()
@@ -782,12 +792,13 @@ class HolidayCalendarController(
             return
         }
         val newId = System.currentTimeMillis().toString(36) + "-" + (list.size + 1)
-        list.add(PinnedReminder(newId, dateKey, category, clean))
+        list.add(PinnedReminder(newId, dateKey, category, clean, customTimes.take(3), customToneSel, customToneUri, customToneName))
         savePinnedReminders(list)
-        checkNotificationAndFeedback()
+        checkAlarmScheduleFeedback()
     }
 
     private fun removeReminderById(id: String) {
+        pruneSentKeysForIds(setOf(id))
         val list = readPinnedReminders().filter { it.id != id }
         savePinnedReminders(list)
     }
@@ -798,7 +809,21 @@ class HolidayCalendarController(
         onSaved: () -> Unit
     ) {
         val ar = AppLocale.isAr(context)
+        val prefs = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val isSameDay = (prefs.getString("rem_day_offset", "day_before") == "same_day")
+        val globalTimesDisp = AlexandriaSchedule.savedReminderTimes(context)
+            .joinToString(", ") { AppLocale.format24To12(it, ar) }
+        val maxVol = prefs.getInt("max_volume", 85).coerceIn(20, 100)
+
         var selectedCat = "custom"
+        var customizeExpanded = false
+        val customTimes = ArrayList<String>()
+        var customToneSel = "default"
+        var customToneUri = ""
+        var customToneName = ""
+        var isPreviewPlaying = false
+
+        val scroll = ScrollView(context)
         val wrap = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = if (ar) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -854,24 +879,248 @@ class HolidayCalendarController(
         })
         wrap.addView(makeLabel(
             context,
-            AppLocale.tr(ar, "Sends notification day before at Fajr & Maghrib", "يُرسل تنبيهاً في الفجر والمغرب قبل الموعد بيوم"),
+            AppLocale.formatReminderDialogInfo(isSameDay, globalTimesDisp, ar),
             14f,
             palette.mutedText
         ).apply {
             setLineSpacing(0f, 1.2f)
         })
 
+        // Expandable Customize Alarm section (per-event Custom Time(s) & Custom Tone)
+        val customizeToggleRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
+            background = roundBox(context, palette.cardAlt, 10, palette.border, 1)
+        }
+        val customizeTitleTv = makeLabel(context, AppLocale.tr(ar, "Customize Alarm", "تخصيص المنبه"), 14.5f, palette.tealText, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val customizeArrowTv = makeLabel(context, "▸", 14.5f, palette.tealText, bold = true)
+        customizeToggleRow.addView(customizeTitleTv)
+        customizeToggleRow.addView(customizeArrowTv)
+        wrap.addView(customizeToggleRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(context, 10)
+        })
+
+        val customizePanel = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10))
+            background = roundBox(context, palette.cardAlt, 10, palette.border, 1)
+        }
+        customizeToggleRow.setOnClickListener {
+            customizeExpanded = !customizeExpanded
+            customizePanel.visibility = if (customizeExpanded) View.VISIBLE else View.GONE
+            customizeArrowTv.text = if (customizeExpanded) "▾" else "▸"
+        }
+
+        // Custom Time(s) UI
+        val customTimesHdr = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        customTimesHdr.addView(makeLabel(context, AppLocale.tr(ar, "Custom Time(s)", "أوقات مخصصة"), 14.5f, palette.text, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val addCustomTimeBtn = makeLabel(context, AppLocale.tr(ar, "+ Add Time", "+ إضافة وقت"), 13.5f, palette.tealText, bold = true).apply {
+            setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
+            background = roundBox(context, palette.tealSoft, 8, palette.tealBorder, 1)
+        }
+        customTimesHdr.addView(addCustomTimeBtn)
+        customizePanel.addView(customTimesHdr)
+
+        val customTimesChips = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(context, 6), 0, dp(context, 8))
+        }
+        customizePanel.addView(customTimesChips)
+
+        fun refreshCustomTimesUi() {
+            customTimesChips.removeAllViews()
+            addCustomTimeBtn.visibility = if (customTimes.size < 3) View.VISIBLE else View.GONE
+            if (customTimes.isEmpty()) {
+                customTimesChips.addView(makeLabel(context, AppLocale.tr(ar, "Using global times", "يستخدم الأوقات العامة"), 13.5f, palette.mutedText))
+                return
+            }
+            customTimes.forEachIndexed { idx, t24 ->
+                val parts = t24.split(":")
+                val initH = parts.getOrNull(0)?.toIntOrNull() ?: 10
+                val initM = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                val chip = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(context, 8), dp(context, 5), dp(context, 6), dp(context, 5))
+                    background = roundBox(context, palette.card, 8, palette.tealBorder, 1)
+                    setOnClickListener {
+                        TimePickerDialog(context, { _, h, m ->
+                            val picked = String.format(Locale.US, "%02d:%02d", h, m)
+                            customTimes[idx] = picked
+                            customTimes.sort()
+                            refreshCustomTimesUi()
+                        }, initH, initM, false).show()
+                    }
+                }
+                chip.addView(makeLabel(context, "⁦" + AppLocale.format24To12(t24, ar) + "⁩", 13.5f, palette.tealText, bold = true))
+                chip.addView(makeLabel(context, "  ✕", 13f, palette.dangerText, bold = true).apply {
+                    setOnClickListener {
+                        customTimes.removeAt(idx)
+                        refreshCustomTimesUi()
+                    }
+                })
+                customTimesChips.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = dp(context, 5)
+                })
+            }
+        }
+        addCustomTimeBtn.setOnClickListener {
+            if (customTimes.size >= 3) return@setOnClickListener
+            val defH = if (!customTimes.contains("10:00")) 10 else if (!customTimes.contains("22:00")) 22 else 14
+            TimePickerDialog(context, { _, h, m ->
+                val picked = String.format(Locale.US, "%02d:%02d", h, m)
+                if (!customTimes.contains(picked)) {
+                    customTimes.add(picked)
+                    customTimes.sort()
+                    refreshCustomTimesUi()
+                }
+            }, defH, 0, false).show()
+        }
+        refreshCustomTimesUi()
+
+        // Custom Tone UI ([ Default | Choose File | Play ])
+        customizePanel.addView(makeLabel(context, AppLocale.tr(ar, "Custom Tone", "نغمة مخصصة"), 14.5f, palette.text, bold = true).apply {
+            setPadding(0, dp(context, 4), 0, dp(context, 6))
+        })
+        val toneRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        customizePanel.addView(toneRow)
+
+        fun refreshCustomToneUi() {
+            toneRow.removeAllViews()
+            val curLabel = when {
+                customToneSel == "reminder-custom" && customToneName.isNotEmpty() -> customToneName
+                customToneSel == "medina" -> AppLocale.trToneName("medina", ar)
+                customToneSel == "bell" -> AppLocale.trToneName("bell", ar)
+                customToneSel == "ascending" -> AppLocale.trToneName("ascending", ar)
+                else -> AppLocale.tr(ar, "Default (Global)", "افتراضي (عام)")
+            }
+            val pickerBtn = makeLabel(context, curLabel, 14f, palette.text, bold = true).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
+                background = roundBox(context, palette.card, 10, palette.border, 1)
+                setOnClickListener {
+                    val optKeys = mutableListOf("default", "medina", "bell", "ascending")
+                    val optLabels = mutableListOf(
+                        AppLocale.tr(ar, "Default (Global)", "افتراضي (عام)"),
+                        AppLocale.trToneName("medina", ar),
+                        AppLocale.trToneName("bell", ar),
+                        AppLocale.trToneName("ascending", ar)
+                    )
+                    if (customToneName.isNotEmpty()) {
+                        optKeys.add(1, "reminder-custom")
+                        optLabels.add(1, AppLocale.tr(ar, "File: ", "ملف: ") + customToneName)
+                    }
+                    AlertDialog.Builder(context)
+                        .setTitle(AppLocale.tr(ar, "Custom Tone", "نغمة مخصصة"))
+                        .setItems(optLabels.toTypedArray()) { _, which ->
+                            customToneSel = optKeys[which]
+                            refreshCustomToneUi()
+                        }
+                        .show()
+                }
+            }
+            toneRow.addView(pickerBtn, LinearLayout.LayoutParams(0, dp(context, 38), 1f).apply {
+                marginEnd = dp(context, 6)
+            })
+
+            val chooseBtn = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(context, 10), 0, dp(context, 10), 0)
+                background = roundBox(context, palette.card, 10, palette.border, 1)
+                setOnClickListener {
+                    (context as? MainActivity)?.openRingtonePickerWithCallback { uriStr, fileName ->
+                        customToneSel = "reminder-custom"
+                        customToneUri = uriStr
+                        customToneName = fileName
+                        refreshCustomToneUi()
+                    }
+                }
+                addView(VectorIconView(context, "upload", palette.tealText, 2f), LinearLayout.LayoutParams(dp(context, 14), dp(context, 14)).apply { marginEnd = dp(context, 5) })
+                addView(makeLabel(context, AppLocale.tr(ar, "Choose File", "اختيار ملف"), 14f, palette.text, bold = true))
+            }
+            toneRow.addView(chooseBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(context, 38)).apply {
+                marginEnd = dp(context, 6)
+            })
+
+            if (customToneName.isNotEmpty()) {
+                val delBtn = LinearLayout(context).apply {
+                    gravity = Gravity.CENTER
+                    background = roundBox(context, palette.card, 10, palette.dangerBorder, 1)
+                    setOnClickListener {
+                        customToneUri = ""
+                        customToneName = ""
+                        if (customToneSel == "reminder-custom") customToneSel = "default"
+                        refreshCustomToneUi()
+                    }
+                    addView(VectorIconView(context, "trash", palette.dangerText, 1.9f), LinearLayout.LayoutParams(dp(context, 14), dp(context, 14)))
+                }
+                toneRow.addView(delBtn, LinearLayout.LayoutParams(dp(context, 36), dp(context, 38)).apply {
+                    marginEnd = dp(context, 6)
+                })
+            }
+
+            val playBtn = LinearLayout(context).apply {
+                gravity = Gravity.CENTER
+                background = roundBox(context, palette.card, 10, palette.border, 1)
+                setOnClickListener {
+                    if (isPreviewPlaying) {
+                        TonePreviewPlayer.stop()
+                        isPreviewPlaying = false
+                        refreshCustomToneUi()
+                    } else {
+                        isPreviewPlaying = true
+                        refreshCustomToneUi()
+                        TonePreviewPlayer.playCustomUriOrPreset(context, customToneSel, customToneUri.ifEmpty { null }, maxVol) {
+                            toneRow.post {
+                                isPreviewPlaying = false
+                                refreshCustomToneUi()
+                            }
+                        }
+                    }
+                }
+                addView(
+                    VectorIconView(context, if (isPreviewPlaying) "stop" else "play", if (isPreviewPlaying) palette.tealText else palette.text, 2f),
+                    LinearLayout.LayoutParams(dp(context, 15), dp(context, 15))
+                )
+            }
+            toneRow.addView(playBtn, LinearLayout.LayoutParams(dp(context, 38), dp(context, 38)))
+        }
+        refreshCustomToneUi()
+
+        wrap.addView(customizePanel, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(context, 6)
+        })
+        scroll.addView(wrap)
+
         AlertDialog.Builder(context)
             .setTitle(AppLocale.tr(ar, "Pin Reminder · ", "تثبيت تذكير · ") + dateKey)
-            .setView(wrap)
+            .setView(scroll)
             .setPositiveButton(AppLocale.tr(ar, "Pin", "تثبيت")) { _, _ ->
+                TonePreviewPlayer.stop()
                 val txt = noteInput.text.toString().trim()
                 if (txt.isNotEmpty()) {
-                    addReminder(dateKey, selectedCat, txt)
+                    addReminder(dateKey, selectedCat, txt, customTimes.toList(), customToneSel, customToneUri, customToneName)
                     onSaved()
                 }
             }
-            .setNegativeButton(AppLocale.tr(ar, "Cancel", "إلغاء"), null)
+            .setNegativeButton(AppLocale.tr(ar, "Cancel", "إلغاء")) { _, _ -> TonePreviewPlayer.stop() }
+            .setOnDismissListener { TonePreviewPlayer.stop() }
             .show()
     }
 
@@ -1427,8 +1676,15 @@ class HolidayCalendarController(
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(context, 8) }
             }
             val rTypeLabel = AppLocale.trReminderCategory(rem.category, ar)
+            val remPrefs = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+            val remIsSameDay = (remPrefs.getString("rem_day_offset", "day_before") == "same_day")
+            val effTimes = if (rem.customTimes.isNotEmpty()) rem.customTimes else AlexandriaSchedule.savedReminderTimes(context)
+            val timesDisp = effTimes.joinToString(", ") { AppLocale.format24To12(it, ar) }
+            val hasCustom = rem.customTimes.isNotEmpty() || rem.customToneSel != "default"
+            val remLine = AppLocale.formatReminderScheduleLine(rTypeLabel, remIsSameDay, timesDisp, ar) +
+                if (hasCustom) " · " + AppLocale.tr(ar, "Custom", "مخصص") else ""
             remCol.addView(makeLabel(context, rem.title, 15.5f, palette.text, bold = true))
-            remCol.addView(makeLabel(context, rTypeLabel + " · " + AppLocale.tr(ar, "Day-before Fajr & Maghrib", "تنبيه قبلها بيوم: الفجر والمغرب"), 14f, palette.tealText, medium = true).apply {
+            remCol.addView(makeLabel(context, remLine, 14f, palette.tealText, medium = true).apply {
                 setLineSpacing(0f, 1.2f)
             })
             remCard.addView(remCol)
@@ -1521,9 +1777,7 @@ class HolidayCalendarController(
         card.addView(selBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(context, 10)
         })
-        root.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(context, 10)
-        })
+        root.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         if (!apiHolidaysCache.containsKey(cacheKey)) {
             thread(start = true) {
@@ -1557,8 +1811,20 @@ class HolidaysFestivalsListController(
             val dk = o.optString("dateKey", "")
             val cat = o.optString("category", "custom")
             val title = o.optString("title", "").trim()
+            val customTimes = ArrayList<String>()
+            o.optJSONArray("customTimes")?.let { ctArr ->
+                for (k in 0 until ctArr.length()) {
+                    val t = ctArr.optString(k, "").trim()
+                    if (t.matches(Regex("^\d{2}:\d{2}$")) && !customTimes.contains(t)) {
+                        customTimes.add(t)
+                    }
+                }
+            }
+            val customToneSel = o.optString("customToneSel", "default").ifEmpty { "default" }
+            val customToneUri = o.optString("customToneUri", "")
+            val customToneName = o.optString("customToneName", "")
             if (id.isNotEmpty() && dk.length == 10 && title.isNotEmpty()) {
-                list.add(PinnedReminder(id, dk, cat, title))
+                list.add(PinnedReminder(id, dk, cat, title, customTimes.take(3), customToneSel, customToneUri, customToneName))
             }
         }
         return list
@@ -1567,56 +1833,45 @@ class HolidaysFestivalsListController(
     private fun savePinnedReminders(list: List<PinnedReminder>) {
         val arr = JSONArray()
         for (r in list) {
-            arr.put(
-                JSONObject()
-                    .put("id", r.id)
-                    .put("dateKey", r.dateKey)
-                    .put("category", r.category)
-                    .put("title", r.title)
-            )
+            val ctArr = JSONArray()
+            for (t in r.customTimes.take(3)) ctArr.put(t)
+            val obj = JSONObject()
+                .put("id", r.id)
+                .put("dateKey", r.dateKey)
+                .put("category", r.category)
+                .put("title", r.title)
+            if (ctArr.length() > 0) obj.put("customTimes", ctArr)
+            if (r.customToneSel != "default") obj.put("customToneSel", r.customToneSel)
+            if (r.customToneUri.isNotEmpty()) obj.put("customToneUri", r.customToneUri)
+            if (r.customToneName.isNotEmpty()) obj.put("customToneName", r.customToneName)
+            arr.put(obj)
         }
         context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
             .edit().putString("pinned_reminders_json", arr.toString()).commit()
         AlarmScheduler.scheduleNextReminder(context)
     }
 
-    private fun checkNotificationAndFeedback() {
+    private fun pruneSentKeysForIds(removedIds: Set<String>) {
+        if (removedIds.isEmpty()) return
+        val prefs = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val raw = prefs.getString("sent_reminder_keys_json", null) ?: return
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return
+        val kept = JSONArray()
+        for (i in 0 until arr.length()) {
+            val k = arr.optString(i, "")
+            val matchesRemoved = removedIds.any { id -> k.startsWith("rem:" + id + ":") }
+            if (!matchesRemoved && k.isNotEmpty()) kept.put(k)
+        }
+        prefs.edit().putString("sent_reminder_keys_json", kept.toString()).commit()
+    }
+
+    private fun checkAlarmScheduleFeedback() {
         val ar = AppLocale.isAr(context)
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val postMissing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        if (postMissing) {
-            val act = context as? Activity
-            if (act != null) {
-                act.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 301)
-            }
-            Toast.makeText(
-                context,
-                AppLocale.tr(ar, "Enable notifications for calendar reminders", "فعّل الإشعارات لتنبيهات التقويم"),
-                Toast.LENGTH_SHORT
-            ).show()
-            return
-        }
-        if (!nm.areNotificationsEnabled()) {
-            Toast.makeText(
-                context,
-                AppLocale.tr(ar, "Enable notifications for calendar reminders", "فعّل الإشعارات لتنبيهات التقويم"),
-                Toast.LENGTH_SHORT
-            ).show()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                runCatching {
-                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                    })
-                }
-            }
-            return
-        }
         val scheduled = AlexandriaSchedule.nextReminderTarget(context, SntpSync.exactInternetNowMs(context))
         val msg = if (scheduled != null) {
-            AppLocale.tr(ar, "Reminder scheduled", "تم جدولة التنبيه")
+            AppLocale.tr(ar, "Reminder alarm scheduled", "تمت جدولة منبه التذكير")
         } else {
-            AppLocale.tr(ar, "No upcoming prayer slots before this date", "لا توجد صلوات قادمة قبل هذا التاريخ")
+            AppLocale.tr(ar, "No upcoming reminder alarm slots", "لا توجد مواعيد قادمة لمنبه التذكير")
         }
         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
     }
@@ -1800,13 +2055,94 @@ class HolidaysFestivalsListController(
             bottomMargin = dp(context, 12)
         })
 
-        card.addView(makeLabel(
+        val pinnedList = readPinnedReminders()
+        val allTabPinned = upcoming.isNotEmpty() && upcoming.all { ev ->
+            val evCat = if (ev.isVacation) "vacation" else "festival"
+            val locTitle = AppLocale.trHolidayTitle(ev.name, ar)
+            pinnedList.any {
+                it.dateKey == ev.dateKey && it.category == evCat &&
+                    (it.title.equals(ev.name, ignoreCase = true) || it.title.equals(locTitle, ignoreCase = true))
+            }
+        }
+        val subHdrRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(context, 6))
+        }
+        subHdrRow.addView(makeLabel(
             context,
             AppLocale.tr(ar, "Holiday and Festival (Next 3 Months)", "العطلات والمناسبات (الـ ٣ أشهر القادمة)"),
             16f,
             palette.text,
             bold = true
-        ).apply { setPadding(0, 0, 0, dp(context, 6)) })
+        ).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(context, 8)
+            }
+        })
+        if (upcoming.isNotEmpty()) {
+            val pinAllBtn = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5))
+                background = roundBox(
+                    context,
+                    if (allTabPinned) palette.cardAlt else palette.teal,
+                    9,
+                    if (allTabPinned) palette.border else palette.teal,
+                    1
+                )
+                setOnClickListener {
+                    val updatedPins = readPinnedReminders()
+                    if (allTabPinned) {
+                        val removedIds = HashSet<String>()
+                        for (ev in upcoming) {
+                            val evCat = if (ev.isVacation) "vacation" else "festival"
+                            val locTitle = AppLocale.trHolidayTitle(ev.name, ar)
+                            updatedPins.filter {
+                                it.dateKey == ev.dateKey && it.category == evCat &&
+                                    (it.title.equals(ev.name, ignoreCase = true) || it.title.equals(locTitle, ignoreCase = true))
+                            }.forEach { removedIds.add(it.id) }
+                        }
+                        updatedPins.removeAll { removedIds.contains(it.id) }
+                        pruneSentKeysForIds(removedIds)
+                        savePinnedReminders(updatedPins)
+                        Toast.makeText(context, AppLocale.tr(ar, "Unpinned all items", "تم إلغاء تثبيت الكل"), Toast.LENGTH_SHORT).show()
+                    } else {
+                        var idxAdd = 0
+                        for (ev in upcoming) {
+                            val evCat = if (ev.isVacation) "vacation" else "festival"
+                            val locTitle = AppLocale.trHolidayTitle(ev.name, ar)
+                            val already = updatedPins.any {
+                                it.dateKey == ev.dateKey && it.category == evCat &&
+                                    (it.title.equals(ev.name, ignoreCase = true) || it.title.equals(locTitle, ignoreCase = true))
+                            }
+                            if (!already) {
+                                idxAdd += 1
+                                val newId = System.currentTimeMillis().toString(36) + "-all-" + idxAdd
+                                updatedPins.add(PinnedReminder(newId, ev.dateKey, evCat, locTitle))
+                            }
+                        }
+                        savePinnedReminders(updatedPins)
+                        Toast.makeText(context, AppLocale.tr(ar, "Pinned all items", "تم تثبيت الكل"), Toast.LENGTH_SHORT).show()
+                    }
+                    renderList(root, palette, place, tzId, todayKey)
+                }
+                addView(VectorIconView(context, "pin", if (allTabPinned) palette.text else Color.WHITE, 2f), LinearLayout.LayoutParams(dp(context, 13), dp(context, 13)).apply {
+                    marginEnd = dp(context, 4)
+                })
+                addView(makeLabel(
+                    context,
+                    if (allTabPinned) AppLocale.tr(ar, "Unpin All", "إلغاء تثبيت الكل") else AppLocale.tr(ar, "Pin All", "تثبيت الكل"),
+                    13.5f,
+                    if (allTabPinned) palette.text else Color.WHITE,
+                    bold = true,
+                    maxFontScale = 1.2f
+                ))
+            }
+            subHdrRow.addView(pinAllBtn)
+        }
+        card.addView(subHdrRow)
 
         if (upcoming.isEmpty()) {
             card.addView(makeLabel(
@@ -1819,7 +2155,6 @@ class HolidaysFestivalsListController(
                 setPadding(0, dp(context, 18), 0, dp(context, 14))
             })
         } else {
-            val pinnedList = readPinnedReminders()
             val vacCellBg = if (palette.dark) Color.parseColor("#092A22") else Color.parseColor("#ECFDF5")
             val festCellBg = if (palette.dark) Color.parseColor("#2A1D09") else Color.parseColor("#FFFBEB")
 
@@ -1921,13 +2256,14 @@ class HolidaysFestivalsListController(
                     setOnClickListener {
                         val updatedPins = readPinnedReminders()
                         if (existingPin != null) {
+                            pruneSentKeysForIds(setOf(existingPin.id))
                             updatedPins.removeAll { it.id == existingPin.id }
                             savePinnedReminders(updatedPins)
                         } else {
                             val newId = System.currentTimeMillis().toString(36) + "-" + (updatedPins.size + 1)
                             updatedPins.add(PinnedReminder(newId, ev.dateKey, evCat, locTitle))
                             savePinnedReminders(updatedPins)
-                            checkNotificationAndFeedback()
+                            checkAlarmScheduleFeedback()
                         }
                         renderList(root, palette, place, tzId, todayKey)
                     }

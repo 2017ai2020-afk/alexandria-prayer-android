@@ -35,10 +35,12 @@ data class ReminderTarget(
     val key: String,
     val title: String,
     val category: String,
-    val slotLabel: String,
-    val dayBeforeKey: String,
-    val triggerUtcMs: Long,
-    val isSameDay: Boolean = false
+    val details: String,
+    val timeDisplay: String,
+    val durationMin: Int,
+    val toneSel: String,
+    val toneUri: String,
+    val triggerUtcMs: Long
 )
 
 object AlexandriaSchedule {
@@ -586,6 +588,38 @@ object AlexandriaSchedule {
         return parser.parse(dateKey + " " + t24)?.time
     }
 
+    fun savedReminderTimes(context: Context): List<String> {
+        val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val raw = settings.getString("rem_daily_times_json", null)
+        val out = ArrayList<String>()
+        if (!raw.isNullOrEmpty()) {
+            runCatching { JSONArray(raw) }.getOrNull()?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val t = arr.optString(i, "").trim()
+                    if (t.matches(Regex("^\d{2}:\d{2}$")) && !out.contains(t)) {
+                        out.add(t)
+                    }
+                }
+            }
+        }
+        return if (out.isEmpty()) listOf("10:00", "22:00") else out.take(3)
+    }
+
+    fun saveReminderTimes(context: Context, times: List<String>) {
+        val cleaned = times
+            .map { it.trim() }
+            .filter { it.matches(Regex("^\d{2}:\d{2}$")) }
+            .distinct()
+            .sorted()
+            .take(3)
+        val finalTimes = if (cleaned.isEmpty()) listOf("10:00", "22:00") else cleaned
+        val arr = JSONArray()
+        for (t in finalTimes) arr.put(t)
+        context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE).edit()
+            .putString("rem_daily_times_json", arr.toString())
+            .apply()
+    }
+
     fun nextReminderTarget(context: Context, internetNowMs: Long): ReminderTarget? {
         val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         val raw = settings.getString("pinned_reminders_json", null) ?: return null
@@ -600,6 +634,17 @@ object AlexandriaSchedule {
             }
         }
 
+        val dayOffset = settings.getString("rem_day_offset", "day_before") ?: "day_before"
+        val isSameDay = (dayOffset == "same_day")
+        val durationMin = settings.getInt("rem_duration_minutes", 4).let { if (it == 2 || it == 4 || it == 6) it else 4 }
+        val globalTimes = savedReminderTimes(context)
+        val globalToneSel = settings.getString("rem_tone_sel", "default") ?: "default"
+        val globalToneUri = settings.getString("rem_tone_uri", "") ?: ""
+
+        val tz = TimeZone.getTimeZone(savedTimezone(context))
+        val parser = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { timeZone = tz }
+        val isAr = AppLocale.isAr(context)
+
         var best: ReminderTarget? = null
         for (i in 0 until arr.length()) {
             val item = arr.optJSONObject(i) ?: continue
@@ -609,31 +654,46 @@ object AlexandriaSchedule {
             val title = item.optString("title", "").trim()
             if (id.isEmpty() || dateKey.length != 10 || title.isEmpty()) continue
 
-            val dayBefore = shiftDateKey(dateKey, -1)
-            var foundDayBeforeSlot = false
-            for (slot in listOf("Fajr", "Maghrib")) {
-                val rKey = "rem:" + id + ":" + slot.lowercase(Locale.US) + ":" + dayBefore
-                val triggerMs = prayerTimestampForDate(context, dayBefore, slot) ?: continue
-                if (triggerMs > internetNowMs + 1000L) {
-                    foundDayBeforeSlot = true
-                    if (sentSet.contains(rKey)) continue
-                    val cand = ReminderTarget(rKey, title, cat, slot, dayBefore, triggerMs, isSameDay = false)
-                    if (best == null || cand.triggerUtcMs < best.triggerUtcMs) {
-                        best = cand
+            val customTimesList = ArrayList<String>()
+            item.optJSONArray("customTimes")?.let { ctArr ->
+                for (k in 0 until ctArr.length()) {
+                    val t = ctArr.optString(k, "").trim()
+                    if (t.matches(Regex("^\d{2}:\d{2}$")) && !customTimesList.contains(t)) {
+                        customTimesList.add(t)
                     }
                 }
             }
-            if (!foundDayBeforeSlot) {
-                for (slot in listOf("Fajr", "Maghrib")) {
-                    val rKey = "rem:" + id + ":today:" + slot.lowercase(Locale.US) + ":" + dateKey
-                    if (sentSet.contains(rKey)) continue
-                    val triggerMs = prayerTimestampForDate(context, dateKey, slot) ?: continue
-                    if (triggerMs > internetNowMs + 1000L) {
-                        val cand = ReminderTarget(rKey, title, cat, slot, dateKey, triggerMs, isSameDay = true)
-                        if (best == null || cand.triggerUtcMs < best.triggerUtcMs) {
-                            best = cand
-                        }
-                    }
+            val timesToUse = if (customTimesList.isNotEmpty()) customTimesList.take(3) else globalTimes
+
+            val itemToneSel = item.optString("customToneSel", "default").ifEmpty { "default" }
+            val itemToneUri = item.optString("customToneUri", "")
+            val effToneSel = if (itemToneSel != "default") itemToneSel else globalToneSel
+            val effToneUri = if (itemToneSel != "default") itemToneUri else globalToneUri
+
+            val triggerDateKey = if (isSameDay) dateKey else shiftDateKey(dateKey, -1)
+            val catLabel = AppLocale.trReminderCategory(cat, isAr)
+            val dayTag = if (isSameDay) AppLocale.tr(isAr, "Today", "اليوم") else AppLocale.tr(isAr, "Tomorrow", "غداً")
+
+            for (t24 in timesToUse) {
+                val triggerMs = parser.parse(triggerDateKey + " " + t24)?.time ?: continue
+                if (triggerMs <= internetNowMs + 1000L) continue
+                val rKey = "rem:" + id + ":" + dayOffset + ":" + t24 + ":" + triggerDateKey
+                if (sentSet.contains(rKey)) continue
+                val dispTime = AppLocale.format24To12(t24, isAr)
+                val details = catLabel + " · " + dayTag + " (" + dateKey + ") · ⁦" + dispTime + "⁩"
+                val cand = ReminderTarget(
+                    key = rKey,
+                    title = title,
+                    category = cat,
+                    details = details,
+                    timeDisplay = dispTime,
+                    durationMin = durationMin,
+                    toneSel = effToneSel,
+                    toneUri = effToneUri,
+                    triggerUtcMs = triggerMs
+                )
+                if (best == null || cand.triggerUtcMs < best.triggerUtcMs) {
+                    best = cand
                 }
             }
         }

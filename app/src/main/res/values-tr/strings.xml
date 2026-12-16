@@ -8,6 +8,5 @@
     <string name="btn_stop_alarm">Alarmı Durdur</string>
     <string name="btn_stop_adhan">Ezanı Durdur</string>
     <string name="alarm_channel_name">Namaz Alarmı (Yüksek Öncelik)</string>
-    <string name="reminder_channel_name">Tatil ve Etkinlik Hatırlatıcıları</string>
     <string name="prayer_in_minutes">%1$s %2$d dakika sonra</string>
 </resources>

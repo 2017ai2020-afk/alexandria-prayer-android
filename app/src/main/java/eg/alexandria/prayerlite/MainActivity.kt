@@ -7,6 +7,7 @@ import android.app.AlarmManager
 import android.app.AlertDialog
 import android.app.Dialog
 import android.app.NotificationManager
+import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -106,6 +107,13 @@ class MainActivity : Activity(), SensorEventListener {
 
     private var pendingRingtoneSlot = "pre-prayer"
     private var playingPreviewKey: String? = null
+    private var customRingtoneCallback: ((String, String) -> Unit)? = null
+
+    fun openRingtonePickerWithCallback(cb: (String, String) -> Unit) {
+        customRingtoneCallback = cb
+        pendingRingtoneSlot = "callback"
+        chooseRingtone()
+    }
 
     private var sensorManager: SensorManager? = null
     private var qiblaCompassWanted = false
@@ -978,7 +986,7 @@ class MainActivity : Activity(), SensorEventListener {
         contentContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = dirMode
-            setPadding(0, dp(this@MainActivity, 6), 0, dp(this@MainActivity, 56))
+            setPadding(0, dp(this@MainActivity, 4), 0, 0)
         }
         contentScroll = ScrollView(this).apply {
             isFillViewport = true
@@ -2434,6 +2442,260 @@ class MainActivity : Activity(), SensorEventListener {
             })
         }
 
+        mainCard.addView(dividerLine(this, pal.borderLight, 6, 12))
+
+        // 7. Reminder Alarm Settings (Calendar & Holiday Reminders via Pre-Prayer Alarm Engine)
+        val remSettingsCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12))
+            background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
+        }
+        val remHdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        remHdr.addView(
+            VectorIconView(this, "bell", pal.tealText, 2f),
+            LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply { marginEnd = dp(this@MainActivity, 6) }
+        )
+        remHdr.addView(makeLabel(this, AppLocale.tr(ar, "Reminder Alarm Settings", "إعدادات منبه التذكير"), 16.5f, pal.text, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        remHdr.addView(
+            makeHelpBtn(
+                pal,
+                AppLocale.tr(ar, "Reminder Alarm Settings", "إعدادات منبه التذكير"),
+                AppLocale.tr(ar, "Schedules alarms for pinned holidays & calendar reminders using the Pre-Prayer alarm engine.", "يجدول منبهات العطلات والتذكيرات المثبتة باستخدام محرك منبه ما قبل الصلاة.")
+            ),
+            LinearLayout.LayoutParams(dp(this@MainActivity, 28), dp(this@MainActivity, 28))
+        )
+        remSettingsCard.addView(remHdr)
+
+        // 7a. Reminder Alarm Tone ([ Default | Choose File | Play ])
+        remSettingsCard.addView(makeLabel(this, AppLocale.tr(ar, "Reminder Alarm Tone", "نغمة منبه التذكير"), 15f, pal.text, bold = true).apply {
+            setPadding(0, dp(this@MainActivity, 10), 0, dp(this@MainActivity, 6))
+        })
+        val remSel = prefs.getString("rem_tone_sel", "default") ?: "default"
+        val remFile = prefs.getString("rem_tone_name", null)
+        val preToneName = if (selectedPreTone == "custom" && !customPreName.isNullOrEmpty()) customPreName else AppLocale.trToneName(selectedPreTone, ar)
+        val remToneActiveLabel = when {
+            remSel == "reminder-custom" && !remFile.isNullOrEmpty() -> remFile
+            remSel == "medina" -> AppLocale.trToneName("medina", ar)
+            remSel == "bell" -> AppLocale.trToneName("bell", ar)
+            remSel == "ascending" -> AppLocale.trToneName("ascending", ar)
+            else -> defWord + " (" + preToneName + ")"
+        }
+        val remCtrls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val remTonePicker = makeLabel(
+            this,
+            if (remSel == "default") defWord else remToneActiveLabel,
+            15f,
+            pal.text,
+            bold = true
+        ).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 6), dp(this@MainActivity, 10), dp(this@MainActivity, 6))
+            background = roundBox(this@MainActivity, pal.card, 10, pal.border, 1)
+            setOnClickListener {
+                val optKeys = mutableListOf("default", "medina", "bell", "ascending")
+                val optLabels = mutableListOf(
+                    AppLocale.tr(ar, "Default (Pre-Prayer Tone)", "افتراضي (نغمة قبل الصلاة)") + " · " + preToneName,
+                    AppLocale.trToneName("medina", ar),
+                    AppLocale.trToneName("bell", ar),
+                    AppLocale.trToneName("ascending", ar)
+                )
+                if (!remFile.isNullOrEmpty()) {
+                    optKeys.add(1, "reminder-custom")
+                    optLabels.add(1, AppLocale.tr(ar, "File: ", "ملف: ") + remFile)
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(AppLocale.tr(ar, "Reminder Alarm Tone", "نغمة منبه التذكير"))
+                    .setItems(optLabels.toTypedArray()) { _, which ->
+                        prefs.edit().putString("rem_tone_sel", optKeys[which]).apply()
+                        AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                        rebuildSectionBody()
+                    }
+                    .show()
+            }
+        }
+        remCtrls.addView(remTonePicker, LinearLayout.LayoutParams(0, dp(this@MainActivity, 38), 1f).apply {
+            marginEnd = dp(this@MainActivity, 6)
+        })
+        remCtrls.addView(
+            makeUploadButton { pendingRingtoneSlot = "reminder"; chooseRingtone() },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 38)).apply {
+                marginEnd = dp(this@MainActivity, 6)
+            }
+        )
+        if (!remFile.isNullOrEmpty()) {
+            val delRemToneBtn = LinearLayout(this).apply {
+                gravity = Gravity.CENTER
+                background = roundBox(this@MainActivity, pal.card, 10, pal.dangerBorder, 1)
+                setOnClickListener {
+                    prefs.edit().remove("rem_tone_uri").remove("rem_tone_name").apply()
+                    if (prefs.getString("rem_tone_sel", "default") == "reminder-custom") {
+                        prefs.edit().putString("rem_tone_sel", "default").apply()
+                    }
+                    AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                    rebuildSectionBody()
+                }
+                addView(VectorIconView(this@MainActivity, "trash", pal.dangerText, 1.9f), LinearLayout.LayoutParams(dp(this@MainActivity, 15), dp(this@MainActivity, 15)))
+            }
+            remCtrls.addView(delRemToneBtn, LinearLayout.LayoutParams(dp(this@MainActivity, 38), dp(this@MainActivity, 38)).apply {
+                marginEnd = dp(this@MainActivity, 6)
+            })
+        }
+        val remPlayBtn = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = roundBox(this@MainActivity, pal.card, 10, pal.border, 1)
+            setOnClickListener { toggleTonePreview("reminder", "reminder", selectedPreTone, maxVol) }
+            addView(
+                VectorIconView(this@MainActivity, if (playingPreviewKey == "reminder") "stop" else "play", if (playingPreviewKey == "reminder") pal.tealText else pal.text, 2f),
+                LinearLayout.LayoutParams(dp(this@MainActivity, 15), dp(this@MainActivity, 15))
+            )
+        }
+        remCtrls.addView(remPlayBtn, LinearLayout.LayoutParams(dp(this@MainActivity, 38), dp(this@MainActivity, 38)))
+        remSettingsCard.addView(remCtrls)
+
+        // 7b. Reminder Day (Day Before / Same Day)
+        remSettingsCard.addView(makeLabel(this, AppLocale.tr(ar, "Reminder Day", "يوم التذكير"), 15f, pal.text, bold = true).apply {
+            setPadding(0, dp(this@MainActivity, 12), 0, dp(this@MainActivity, 6))
+        })
+        val curRemDay = prefs.getString("rem_day_offset", "day_before") ?: "day_before"
+        val daySeg = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(this@MainActivity, 3), dp(this@MainActivity, 3), dp(this@MainActivity, 3), dp(this@MainActivity, 3))
+            background = roundBox(this@MainActivity, pal.insetAlt, 10, pal.border, 1)
+        }
+        listOf(
+            "day_before" to AppLocale.tr(ar, "Day Before", "قبل الموعد بيوم"),
+            "same_day" to AppLocale.tr(ar, "Same Day", "في نفس اليوم")
+        ).forEachIndexed { idx, (key, label) ->
+            val active = (curRemDay == key)
+            daySeg.addView(makeLabel(this, label, 14.5f, if (active) pal.tealText else pal.mutedText, bold = active, medium = !active).apply {
+                gravity = Gravity.CENTER
+                background = if (active) roundBox(this@MainActivity, pal.card, 8, pal.border, 1) else null
+                setOnClickListener {
+                    prefs.edit().putString("rem_day_offset", key).apply()
+                    AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                    rebuildSectionBody()
+                }
+            }, LinearLayout.LayoutParams(0, dp(this@MainActivity, 34), 1f).apply {
+                if (idx == 0) marginEnd = dp(this@MainActivity, 3)
+            })
+        }
+        remSettingsCard.addView(daySeg)
+
+        // 7c. Ring Duration (2m / 4m / 6m)
+        remSettingsCard.addView(makeLabel(this, AppLocale.tr(ar, "Ring Duration", "مدة الرنين"), 15f, pal.text, bold = true).apply {
+            setPadding(0, dp(this@MainActivity, 12), 0, dp(this@MainActivity, 6))
+        })
+        val curRemDur = prefs.getInt("rem_duration_minutes", 4).let { if (it == 2 || it == 4 || it == 6) it else 4 }
+        val durSeg = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(this@MainActivity, 3), dp(this@MainActivity, 3), dp(this@MainActivity, 3), dp(this@MainActivity, 3))
+            background = roundBox(this@MainActivity, pal.insetAlt, 10, pal.border, 1)
+        }
+        listOf(
+            2 to AppLocale.tr(ar, "2m", "٢ د"),
+            4 to AppLocale.tr(ar, "4m", "٤ د"),
+            6 to AppLocale.tr(ar, "6m", "٦ د")
+        ).forEachIndexed { idx, (mins, label) ->
+            val active = (curRemDur == mins)
+            durSeg.addView(makeLabel(this, label, 14.5f, if (active) pal.tealText else pal.mutedText, bold = active, medium = !active).apply {
+                gravity = Gravity.CENTER
+                background = if (active) roundBox(this@MainActivity, pal.card, 8, pal.border, 1) else null
+                setOnClickListener {
+                    prefs.edit().putInt("rem_duration_minutes", mins).apply()
+                    AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                    rebuildSectionBody()
+                }
+            }, LinearLayout.LayoutParams(0, dp(this@MainActivity, 34), 1f).apply {
+                if (idx < 2) marginEnd = dp(this@MainActivity, 3)
+            })
+        }
+        remSettingsCard.addView(durSeg)
+
+        // 7d. Daily Alarm Times (up to 3 chips, defaults 10:00 & 22:00)
+        val curRemTimes = AlexandriaSchedule.savedReminderTimes(this)
+        val timesHdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(this@MainActivity, 12), 0, dp(this@MainActivity, 6))
+        }
+        timesHdr.addView(makeLabel(this, AppLocale.tr(ar, "Daily Alarm Times", "أوقات التنبيه اليومية"), 15f, pal.text, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        if (curRemTimes.size < 3) {
+            timesHdr.addView(makeLabel(this, AppLocale.tr(ar, "+ Add Time", "+ إضافة وقت"), 14f, pal.tealText, bold = true).apply {
+                setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 5), dp(this@MainActivity, 10), dp(this@MainActivity, 5))
+                background = roundBox(this@MainActivity, pal.tealSoft, 8, pal.tealBorder, 1)
+                setOnClickListener {
+                    val defH = if (!curRemTimes.contains("14:00")) 14 else 9
+                    TimePickerDialog(this@MainActivity, { _, h, m ->
+                        val picked = String.format(Locale.US, "%02d:%02d", h, m)
+                        val updated = curRemTimes.toMutableList()
+                        if (!updated.contains(picked)) updated.add(picked)
+                        AlexandriaSchedule.saveReminderTimes(this@MainActivity, updated)
+                        AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                        rebuildSectionBody()
+                    }, defH, 0, false).show()
+                }
+            })
+        }
+        remSettingsCard.addView(timesHdr)
+
+        val chipsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        curRemTimes.forEachIndexed { idx, t24 ->
+            val parts = t24.split(":")
+            val initH = parts.getOrNull(0)?.toIntOrNull() ?: 10
+            val initM = parts.getOrNull(1)?.toIntOrNull() ?: 0
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 7), dp(this@MainActivity, 8), dp(this@MainActivity, 7))
+                background = roundBox(this@MainActivity, pal.card, 10, pal.tealBorder, 1)
+                setOnClickListener {
+                    TimePickerDialog(this@MainActivity, { _, h, m ->
+                        val picked = String.format(Locale.US, "%02d:%02d", h, m)
+                        val updated = curRemTimes.toMutableList()
+                        updated[idx] = picked
+                        AlexandriaSchedule.saveReminderTimes(this@MainActivity, updated)
+                        AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                        rebuildSectionBody()
+                    }, initH, initM, false).show()
+                }
+            }
+            chip.addView(makeLabel(this, "⁦" + format24To12(t24) + "⁩", 14f, pal.tealText, bold = true))
+            if (curRemTimes.size > 1) {
+                chip.addView(makeLabel(this, "  ✕", 13.5f, pal.dangerText, bold = true).apply {
+                    setOnClickListener {
+                        val updated = curRemTimes.toMutableList()
+                        updated.removeAt(idx)
+                        AlexandriaSchedule.saveReminderTimes(this@MainActivity, updated)
+                        AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                        rebuildSectionBody()
+                    }
+                })
+            }
+            chipsRow.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(this@MainActivity, 6)
+            })
+        }
+        remSettingsCard.addView(chipsRow)
+
+        mainCard.addView(remSettingsCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(this@MainActivity, 4)
+        })
+
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
             pm != null &&
@@ -3304,8 +3566,24 @@ class MainActivity : Activity(), SensorEventListener {
                 }
                 val fileName = resolveDisplayName(uri)
                 val slot = pendingRingtoneSlot
+                if (slot == "callback") {
+                    val cb = customRingtoneCallback
+                    customRingtoneCallback = null
+                    cb?.invoke(uri.toString(), fileName)
+                    Toast.makeText(
+                        this,
+                        AppLocale.tr(isAr(), "Saved offline ✓ · ", "تم الحفظ بالهاتف ✓ · ") + fileName,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return
+                }
                 val editor = getSharedPreferences("alex_settings", Context.MODE_PRIVATE).edit()
                 when {
+                    slot == "reminder" -> {
+                        editor.putString("rem_tone_uri", uri.toString())
+                        editor.putString("rem_tone_name", fileName)
+                        editor.putString("rem_tone_sel", "reminder-custom")
+                    }
                     slot == "default-adhan" -> {
                         editor.putString("default_adhan_uri", uri.toString())
                         editor.putString("default_adhan_name", fileName)
@@ -3324,6 +3602,7 @@ class MainActivity : Activity(), SensorEventListener {
                     }
                 }
                 editor.apply()
+                if (slot == "reminder") AlarmScheduler.scheduleNextReminder(this)
                 onCustomRingtoneSelected(fileName, slot)
             }
         }

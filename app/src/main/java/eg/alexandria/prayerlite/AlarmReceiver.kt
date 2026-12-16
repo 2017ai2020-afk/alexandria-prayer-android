@@ -19,7 +19,6 @@ class AlarmReceiver : BroadcastReceiver() {
     companion object {
         const val NOTIF_ID = 700
         const val CHANNEL_ID = "alex_prayer_alarm_high"
-        const val ACTION_CALENDAR_REMINDER = "eg.alexandria.prayerlite.ACTION_CALENDAR_REMINDER"
 
         fun buildBalBundle(): Bundle? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ActivityOptions.makeBasic()
@@ -35,13 +34,21 @@ class AlarmReceiver : BroadcastReceiver() {
             prayerTimeStr: String,
             leadMin: Int,
             alarmMode: String,
-            durationMin: Int
+            durationMin: Int,
+            reminderTitle: String = "",
+            reminderDetails: String = "",
+            remToneSel: String = "",
+            remToneUri: String = ""
         ): Intent = Intent(context, AlarmActivity::class.java).apply {
             putExtra("prayer_name", prayerName)
             putExtra("prayer_time_str", prayerTimeStr)
             putExtra("lead_minutes", leadMin)
             putExtra("alarm_mode", alarmMode)
             putExtra("duration_minutes", durationMin)
+            putExtra("reminder_title", reminderTitle)
+            putExtra("reminder_details", reminderDetails)
+            putExtra("rem_tone_sel", remToneSel)
+            putExtra("rem_tone_uri", remToneUri)
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -57,7 +64,11 @@ class AlarmReceiver : BroadcastReceiver() {
             prayerTimeStr: String,
             leadMin: Int,
             alarmMode: String,
-            durationMin: Int
+            durationMin: Int,
+            reminderTitle: String = "",
+            reminderDetails: String = "",
+            remToneSel: String = "",
+            remToneUri: String = ""
         ): Notification {
             val isAr = AppLocale.isAr(context)
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -80,7 +91,11 @@ class AlarmReceiver : BroadcastReceiver() {
                 prayerTimeStr,
                 leadMin,
                 alarmMode,
-                durationMin
+                durationMin,
+                reminderTitle,
+                reminderDetails,
+                remToneSel,
+                remToneUri
             )
             val balOpts = buildBalBundle()
             val fullScreenPending = if (balOpts != null) {
@@ -104,11 +119,13 @@ class AlarmReceiver : BroadcastReceiver() {
             val isFri = AlexandriaSchedule.isFridayInSavedZone(context, System.currentTimeMillis())
             val displayPrayer = AppLocale.trPrayerName(cleanId, isFri, isAr)
             val notifTitle = when (alarmMode) {
+                "reminder" -> reminderTitle.ifEmpty { prayerName }
                 "sunrise-backup" -> AppLocale.tr(isAr, "Wake Up Before Sunrise", "استيقظ قبل الشروق")
                 "adhan" -> if (isAr) displayPrayer + " · حان وقت الصلاة" else AppLocale.formatPrayerNow(displayPrayer, false)
                 else -> AppLocale.formatPrayerInMinutes(displayPrayer, leadMin, isAr)
             }
             val notifText = when (alarmMode) {
+                "reminder" -> reminderDetails.ifEmpty { AppLocale.tr(isAr, "Calendar Reminder", "تذكير التقويم") }
                 "sunrise-backup" -> AppLocale.tr(isAr, "Fajr pre-alarm was missed · Enter stop code before sunrise", "فاتك تنبيه الفجر · أدخل رمز الإيقاف قبل الشروق")
                 "adhan" -> AppLocale.tr(isAr, "Adhan is playing", "الأذان يصدح الآن")
                 else -> AppLocale.tr(isAr, "Get ready to pray · Enter stop code to dismiss", "استعد للصلاة · أدخل رمز الإيقاف لإغلاق المنبه")
@@ -155,21 +172,6 @@ class AlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val alarmMode = intent.getStringExtra("alarm_mode") ?: "pre"
-        if (alarmMode == "reminder" || intent.action == ACTION_CALENDAR_REMINDER) {
-            val pmRem = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-            val remWake = pmRem.newWakeLock(
-                PowerManager.PARTIAL_WAKE_LOCK,
-                "PrayerTimes:ReminderWake"
-            ).apply { acquire(5_000L) }
-            try {
-                postCalendarReminderNotification(context, intent)
-                AlarmScheduler.scheduleNextReminder(context)
-            } finally {
-                if (remWake.isHeld) runCatching { remWake.release() }
-            }
-            return
-        }
-
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val wakeLock = pm.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK,
@@ -191,14 +193,33 @@ class AlarmReceiver : BroadcastReceiver() {
         try {
             val prayerName = intent.getStringExtra("prayer_name") ?: "Prayer"
             val prayerTimeStr = intent.getStringExtra("prayer_time_str") ?: ""
+            val reminderTitle = intent.getStringExtra("reminder_title") ?: ""
+            val reminderDetails = intent.getStringExtra("reminder_details") ?: ""
+            val remKey = intent.getStringExtra("rem_key") ?: ""
+            val remToneSel = intent.getStringExtra("rem_tone_sel") ?: ""
+            val remToneUri = intent.getStringExtra("rem_tone_uri") ?: ""
             val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
             val leadMin = intent.getIntExtra("lead_minutes", settings.getInt("lead_minutes", 15))
-            val durationMin = intent.getIntExtra("duration_minutes", settings.getInt("duration_minutes", 2))
+            val durationMin = intent.getIntExtra(
+                "duration_minutes",
+                if (alarmMode == "reminder") settings.getInt("rem_duration_minutes", 4) else settings.getInt("duration_minutes", 2)
+            )
             val targetUtcMs = intent.getLongExtra("alarm_target_utc_ms", 0L)
 
-            // Queue upcoming Adhan / next prayer immediately so nothing drops even if interrupted
-            val nowMs = SntpSync.exactInternetNowMs(context)
-            AlarmScheduler.scheduleNext(context, maxOf(targetUtcMs, nowMs) + 1_500L)
+            if (alarmMode == "reminder") {
+                if (remKey.isNotEmpty()) {
+                    val sentArr = runCatching {
+                        JSONArray(settings.getString("sent_reminder_keys_json", "[]") ?: "[]")
+                    }.getOrDefault(JSONArray())
+                    sentArr.put(remKey)
+                    settings.edit().putString("sent_reminder_keys_json", sentArr.toString()).commit()
+                }
+                AlarmScheduler.scheduleNextReminder(context)
+            } else {
+                // Queue upcoming Adhan / next prayer immediately so nothing drops even if interrupted
+                val nowMs = SntpSync.exactInternetNowMs(context)
+                AlarmScheduler.scheduleNext(context, maxOf(targetUtcMs, nowMs) + 1_500L)
+            }
 
             // Start foreground playback service IMMEDIATELY so audio + 15s vibration + overlay always start over ANY app
             val svcIntent = Intent(context, AlarmForegroundService::class.java).apply {
@@ -208,6 +229,10 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra("lead_minutes", leadMin)
                 putExtra("alarm_mode", alarmMode)
                 putExtra("duration_minutes", durationMin)
+                putExtra("reminder_title", reminderTitle)
+                putExtra("reminder_details", reminderDetails)
+                putExtra("rem_tone_sel", remToneSel)
+                putExtra("rem_tone_uri", remToneUri)
             }
             val svcStarted = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -219,14 +244,20 @@ class AlarmReceiver : BroadcastReceiver() {
 
             if (!svcStarted) {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                val notif = buildAlarmNotification(context, prayerName, prayerTimeStr, leadMin, alarmMode, durationMin)
+                val notif = buildAlarmNotification(
+                    context, prayerName, prayerTimeStr, leadMin, alarmMode, durationMin,
+                    reminderTitle, reminderDetails, remToneSel, remToneUri
+                )
                 nm.notify(NOTIF_ID, notif)
             }
 
             val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
             val isLockedOrScreenOff = (km?.isKeyguardLocked == true) || !pm.isInteractive
             if (!svcStarted || isLockedOrScreenOff || !Settings.canDrawOverlays(context)) {
-                val alarmIntent = buildAlarmActivityIntent(context, prayerName, prayerTimeStr, leadMin, alarmMode, durationMin)
+                val alarmIntent = buildAlarmActivityIntent(
+                    context, prayerName, prayerTimeStr, leadMin, alarmMode, durationMin,
+                    reminderTitle, reminderDetails, remToneSel, remToneUri
+                )
                 val balOpts = buildBalBundle()
                 runCatching {
                     if (balOpts != null) {
@@ -244,75 +275,6 @@ class AlarmReceiver : BroadcastReceiver() {
                 runCatching { wakeLock.release() }
             }
         }
-    }
-
-    private fun postCalendarReminderNotification(context: Context, intent: Intent) {
-        val remKey = intent.getStringExtra("rem_key") ?: return
-        val isAr = AppLocale.isAr(context)
-        val remCat = intent.getStringExtra("rem_cat") ?: "custom"
-        val remTitle = intent.getStringExtra("rem_title") ?: AppLocale.trReminderCategory(remCat, isAr)
-        val remSlot = intent.getStringExtra("rem_slot") ?: "Fajr"
-        val remIsToday = intent.getBooleanExtra("rem_is_today", false)
-
-        val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
-        val sentArr = runCatching {
-            JSONArray(settings.getString("sent_reminder_keys_json", "[]") ?: "[]")
-        }.getOrDefault(JSONArray())
-        sentArr.put(remKey)
-        settings.edit().putString("sent_reminder_keys_json", sentArr.toString()).commit()
-
-        val catLabel = AppLocale.trReminderCategory(remCat, isAr)
-        val slotLabel = AppLocale.trPrayerName(remSlot, false, isAr)
-
-        val openPending = PendingIntent.getActivity(
-            context,
-            801,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val chId = "alex_prayer_reminders_v2"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(
-                chId,
-                AppLocale.tr(isAr, "Holiday & Event Reminders", "تذكير العطلات والمناسبات"),
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = AppLocale.tr(isAr, "Day-before Fajr and Maghrib notifications for pinned calendar events", "تنبيهات الفجر والمغرب قبل بيوم للمناسبات المثبّتة")
-                enableVibration(true)
-                enableLights(true)
-                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
-            }
-            nm.createNotificationChannel(ch)
-        }
-
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            android.app.Notification.Builder(context, chId)
-        } else {
-            @Suppress("DEPRECATION")
-            android.app.Notification.Builder(context)
-                .setPriority(android.app.Notification.PRIORITY_HIGH)
-                .setDefaults(android.app.Notification.DEFAULT_ALL)
-        }
-
-        val notifTitle = if (remIsToday) {
-            AppLocale.formatTodayReminder(remTitle, isAr)
-        } else {
-            AppLocale.formatTomorrowReminder(remTitle, isAr)
-        }
-
-        val notif = builder
-            .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle(notifTitle)
-            .setContentText(AppLocale.formatReminderSub(catLabel, slotLabel, isAr))
-            .setCategory(android.app.Notification.CATEGORY_REMINDER)
-            .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
-            .setContentIntent(openPending)
-            .setAutoCancel(true)
-            .build()
-
-        runCatching { nm.notify(800 + (remKey.hashCode() and 0x7FFF), notif) }
     }
 }
 
