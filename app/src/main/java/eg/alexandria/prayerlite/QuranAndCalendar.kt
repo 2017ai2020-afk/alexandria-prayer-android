@@ -715,7 +715,7 @@ class HolidayCalendarController(
             o.optJSONArray("customTimes")?.let { ctArr ->
                 for (k in 0 until ctArr.length()) {
                     val t = ctArr.optString(k, "").trim()
-                    if (t.matches(Regex("^\d{2}:\d{2}$")) && !customTimes.contains(t)) {
+                    if (t.matches(Regex("^[0-9]{2}:[0-9]{2}$")) && !customTimes.contains(t)) {
                         customTimes.add(t)
                     }
                 }
@@ -1815,7 +1815,7 @@ class HolidaysFestivalsListController(
             o.optJSONArray("customTimes")?.let { ctArr ->
                 for (k in 0 until ctArr.length()) {
                     val t = ctArr.optString(k, "").trim()
-                    if (t.matches(Regex("^\d{2}:\d{2}$")) && !customTimes.contains(t)) {
+                    if (t.matches(Regex("^[0-9]{2}:[0-9]{2}$")) && !customTimes.contains(t)) {
                         customTimes.add(t)
                     }
                 }

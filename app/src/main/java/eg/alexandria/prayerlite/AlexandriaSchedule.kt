@@ -596,7 +596,7 @@ object AlexandriaSchedule {
             runCatching { JSONArray(raw) }.getOrNull()?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val t = arr.optString(i, "").trim()
-                    if (t.matches(Regex("^\d{2}:\d{2}$")) && !out.contains(t)) {
+                    if (t.matches(Regex("^[0-9]{2}:[0-9]{2}$")) && !out.contains(t)) {
                         out.add(t)
                     }
                 }
@@ -608,7 +608,7 @@ object AlexandriaSchedule {
     fun saveReminderTimes(context: Context, times: List<String>) {
         val cleaned = times
             .map { it.trim() }
-            .filter { it.matches(Regex("^\d{2}:\d{2}$")) }
+            .filter { it.matches(Regex("^[0-9]{2}:[0-9]{2}$")) }
             .distinct()
             .sorted()
             .take(3)
@@ -658,7 +658,7 @@ object AlexandriaSchedule {
             item.optJSONArray("customTimes")?.let { ctArr ->
                 for (k in 0 until ctArr.length()) {
                     val t = ctArr.optString(k, "").trim()
-                    if (t.matches(Regex("^\d{2}:\d{2}$")) && !customTimesList.contains(t)) {
+                    if (t.matches(Regex("^[0-9]{2}:[0-9]{2}$")) && !customTimesList.contains(t)) {
                         customTimesList.add(t)
                     }
                 }
