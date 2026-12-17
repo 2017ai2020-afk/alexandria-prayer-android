@@ -37,6 +37,7 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.text.Editable
+import android.text.InputFilter
 import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
@@ -2621,78 +2622,458 @@ class MainActivity : Activity(), SensorEventListener {
         }
         remSettingsCard.addView(durSeg)
 
-        // 7d. Daily Alarm Times (up to 3 chips, defaults 10:00 & 22:00)
-        val curRemTimes = AlexandriaSchedule.savedReminderTimes(this)
+        // 7d. Daily Alarm Times (up to 3 slots with editable 5-word notes; defaults 10:00 & 22:00)
+        val curRemSlots = AlexandriaSchedule.savedReminderSlots(this)
+        fun openReminderSlotEditor(editIdx: Int, initTime24: String, initNote: String) {
+            var chosenTime = initTime24
+            val dlgBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(this@MainActivity, 18), dp(this@MainActivity, 12), dp(this@MainActivity, 18), dp(this@MainActivity, 6))
+            }
+            dlgBox.addView(makeLabel(this, AppLocale.tr(ar, "Time", "الوقت"), 14.5f, pal.mutedText, bold = true).apply {
+                setPadding(0, 0, 0, dp(this@MainActivity, 6))
+            })
+            val timePill = makeLabel(this, "⁦" + format24To12(chosenTime) + "⁩", 16f, pal.tealText, bold = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 10), dp(this@MainActivity, 12), dp(this@MainActivity, 10))
+                background = roundBox(this@MainActivity, pal.tealSoft, 10, pal.tealBorder, 1)
+                setOnClickListener {
+                    val p = chosenTime.split(":")
+                    val initH = p.getOrNull(0)?.toIntOrNull() ?: 10
+                    val initM = p.getOrNull(1)?.toIntOrNull() ?: 0
+                    TimePickerDialog(this@MainActivity, { _, h, m ->
+                        chosenTime = String.format(Locale.US, "%02d:%02d", h, m)
+                        text = "⁦" + format24To12(chosenTime) + "⁩"
+                    }, initH, initM, false).show()
+                }
+            }
+            dlgBox.addView(timePill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(this@MainActivity, 12)
+            })
+            dlgBox.addView(makeLabel(this, AppLocale.tr(ar, "Note (max 5 words)", "ملاحظة (بحد أقصى ٥ كلمات)"), 14.5f, pal.mutedText, bold = true).apply {
+                setPadding(0, 0, 0, dp(this@MainActivity, 6))
+            })
+            val noteEt = EditText(this).apply {
+                setText(initNote)
+                hint = AppLocale.tr(ar, "Optional note (max 5 words)", "ملاحظة اختيارية (بحد أقصى ٥ كلمات)")
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setTextColor(pal.text)
+                setHintTextColor(pal.mutedText)
+                setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 10), dp(this@MainActivity, 12), dp(this@MainActivity, 10))
+                background = roundBox(this@MainActivity, pal.cardAlt, 10, pal.border, 1)
+                isSingleLine = true
+                filters = arrayOf(InputFilter.LengthFilter(60))
+            }
+            dlgBox.addView(noteEt, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle(
+                    if (editIdx >= 0) AppLocale.tr(ar, "Edit Time & Note", "تعديل الوقت والملاحظة")
+                    else AppLocale.tr(ar, "Add Time & Note", "إضافة وقت وملاحظة")
+                )
+                .setView(dlgBox)
+                .setPositiveButton(AppLocale.tr(ar, "Save", "حفظ")) { _, _ ->
+                    val cleanNote = enforceMaxWords(noteEt.text.toString(), 5)
+                    val updated = curRemSlots.toMutableList()
+                    if (editIdx >= 0 && editIdx < updated.size) {
+                        updated[editIdx] = ReminderSlot(chosenTime, cleanNote)
+                    } else {
+                        val existingIdx = updated.indexOfFirst { it.time == chosenTime }
+                        if (existingIdx >= 0) {
+                            updated[existingIdx] = ReminderSlot(chosenTime, cleanNote)
+                        } else if (updated.size < 3) {
+                            updated.add(ReminderSlot(chosenTime, cleanNote))
+                        }
+                    }
+                    AlexandriaSchedule.saveReminderSlots(this@MainActivity, updated)
+                    AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                    rebuildSectionBody()
+                }
+                .setNegativeButton(AppLocale.tr(ar, "Cancel", "إلغاء"), null)
+                .show()
+        }
+
         val timesHdr = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(this@MainActivity, 12), 0, dp(this@MainActivity, 6))
+            setPadding(0, dp(this@MainActivity, 12), 0, dp(this@MainActivity, 4))
         }
         timesHdr.addView(makeLabel(this, AppLocale.tr(ar, "Daily Alarm Times", "أوقات التنبيه اليومية"), 15f, pal.text, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        if (curRemTimes.size < 3) {
+        if (curRemSlots.size < 3) {
             timesHdr.addView(makeLabel(this, AppLocale.tr(ar, "+ Add Time", "+ إضافة وقت"), 14f, pal.tealText, bold = true).apply {
                 setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 5), dp(this@MainActivity, 10), dp(this@MainActivity, 5))
                 background = roundBox(this@MainActivity, pal.tealSoft, 8, pal.tealBorder, 1)
                 setOnClickListener {
-                    val defH = if (!curRemTimes.contains("14:00")) 14 else 9
-                    TimePickerDialog(this@MainActivity, { _, h, m ->
-                        val picked = String.format(Locale.US, "%02d:%02d", h, m)
-                        val updated = curRemTimes.toMutableList()
-                        if (!updated.contains(picked)) updated.add(picked)
-                        AlexandriaSchedule.saveReminderTimes(this@MainActivity, updated)
-                        AlarmScheduler.scheduleNextReminder(this@MainActivity)
-                        rebuildSectionBody()
-                    }, defH, 0, false).show()
+                    val defTime = if (curRemSlots.none { it.time == "14:00" }) "14:00" else "09:00"
+                    openReminderSlotEditor(-1, defTime, "")
                 }
             })
         }
         remSettingsCard.addView(timesHdr)
+        remSettingsCard.addView(makeLabel(this, AppLocale.tr(ar, "Tap chip to edit time or 5-word note", "اضغط لتعديل الوقت أو الملاحظة (٥ كلمات)"), 12.5f, pal.mutedText).apply {
+            setPadding(0, 0, 0, dp(this@MainActivity, 8))
+        })
 
-        val chipsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val chipsCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
-        curRemTimes.forEachIndexed { idx, t24 ->
-            val parts = t24.split(":")
-            val initH = parts.getOrNull(0)?.toIntOrNull() ?: 10
-            val initM = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        curRemSlots.forEachIndexed { idx, slot ->
             val chip = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 7), dp(this@MainActivity, 8), dp(this@MainActivity, 7))
+                setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 8), dp(this@MainActivity, 8), dp(this@MainActivity, 8))
                 background = roundBox(this@MainActivity, pal.card, 10, pal.tealBorder, 1)
-                setOnClickListener {
-                    TimePickerDialog(this@MainActivity, { _, h, m ->
-                        val picked = String.format(Locale.US, "%02d:%02d", h, m)
-                        val updated = curRemTimes.toMutableList()
-                        updated[idx] = picked
-                        AlexandriaSchedule.saveReminderTimes(this@MainActivity, updated)
-                        AlarmScheduler.scheduleNextReminder(this@MainActivity)
-                        rebuildSectionBody()
-                    }, initH, initM, false).show()
-                }
+                setOnClickListener { openReminderSlotEditor(idx, slot.time, slot.note) }
             }
-            chip.addView(makeLabel(this, "⁦" + format24To12(t24) + "⁩", 14f, pal.tealText, bold = true))
-            if (curRemTimes.size > 1) {
-                chip.addView(makeLabel(this, "  ✕", 13.5f, pal.dangerText, bold = true).apply {
+            chip.addView(
+                makeLabel(this, "⁦" + format24To12(slot.time) + "⁩", 14.5f, pal.tealText, bold = true).apply {
+                    setPadding(0, 0, dp(this@MainActivity, 8), 0)
+                }
+            )
+            val noteText = if (slot.note.isNotEmpty()) slot.note else AppLocale.tr(ar, "Add note", "إضافة ملاحظة")
+            chip.addView(
+                makeLabel(this, noteText, 13.5f, if (slot.note.isNotEmpty()) pal.text else pal.mutedText, medium = slot.note.isNotEmpty()).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+            )
+            if (curRemSlots.size > 1) {
+                chip.addView(makeLabel(this, "  ✕", 14f, pal.dangerText, bold = true).apply {
+                    setPadding(dp(this@MainActivity, 6), dp(this@MainActivity, 2), dp(this@MainActivity, 4), dp(this@MainActivity, 2))
                     setOnClickListener {
-                        val updated = curRemTimes.toMutableList()
+                        val updated = curRemSlots.toMutableList()
                         updated.removeAt(idx)
-                        AlexandriaSchedule.saveReminderTimes(this@MainActivity, updated)
+                        AlexandriaSchedule.saveReminderSlots(this@MainActivity, updated)
                         AlarmScheduler.scheduleNextReminder(this@MainActivity)
                         rebuildSectionBody()
                     }
                 })
             }
-            chipsRow.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            chipsCol.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(this@MainActivity, 6)
+            })
+        }
+        remSettingsCard.addView(chipsCol)
+
+        mainCard.addView(remSettingsCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(this@MainActivity, 8)
+        })
+
+        mainCard.addView(dividerLine(this, pal.borderLight, 4, 10))
+
+        // 8. Fasting Alarm Settings (Suhoor, Night Prayer, Day-Before Fasting Reminder)
+        val fastSettingsCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12), dp(this@MainActivity, 12))
+            background = roundBox(this@MainActivity, pal.cardAlt, 12, pal.border, 1)
+        }
+        val fastHdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fastHdr.addView(
+            VectorIconView(this, "moon", pal.tealText, 2f),
+            LinearLayout.LayoutParams(dp(this@MainActivity, 16), dp(this@MainActivity, 16)).apply { marginEnd = dp(this@MainActivity, 6) }
+        )
+        fastHdr.addView(makeLabel(this, AppLocale.tr(ar, "Fasting Alarm Settings", "إعدادات منبه الصيام"), 16.5f, pal.text, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        fastHdr.addView(
+            makeHelpBtn(
+                pal,
+                AppLocale.tr(ar, "Fasting Alarm Settings", "إعدادات منبه الصيام"),
+                AppLocale.tr(ar, "Schedules Suhoor, Night Prayer, and day-before Fasting alarms using the Fasting alarm engine.", "يجدول منبهات السحور وقيام الليل وتذكير الصيام قبل الموعد بيوم.")
+            ),
+            LinearLayout.LayoutParams(dp(this@MainActivity, 28), dp(this@MainActivity, 28))
+        )
+        fastSettingsCard.addView(fastHdr)
+
+        // 8a. Fasting Alarm Tone ([ Default | Choose File | (Trash) | Play ])
+        fastSettingsCard.addView(makeLabel(this, AppLocale.tr(ar, "Fasting Alarm Tone", "نغمة منبه الصيام"), 15f, pal.text, bold = true).apply {
+            setPadding(0, dp(this@MainActivity, 10), 0, dp(this@MainActivity, 6))
+        })
+        val fastSel = prefs.getString("fasting_tone_sel", "default") ?: "default"
+        val fastFile = prefs.getString("fasting_tone_name", null)
+        val fastToneActiveLabel = when {
+            fastSel == "fasting-custom" && !fastFile.isNullOrEmpty() -> fastFile
+            fastSel == "medina" -> AppLocale.trToneName("medina", ar)
+            fastSel == "bell" -> AppLocale.trToneName("bell", ar)
+            fastSel == "ascending" -> AppLocale.trToneName("ascending", ar)
+            else -> defWord + " (" + preToneName + ")"
+        }
+        val fastCtrls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val fastTonePicker = makeLabel(
+            this,
+            if (fastSel == "default") defWord else fastToneActiveLabel,
+            15f,
+            pal.text,
+            bold = true
+        ).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 6), dp(this@MainActivity, 10), dp(this@MainActivity, 6))
+            background = roundBox(this@MainActivity, pal.card, 10, pal.border, 1)
+            setOnClickListener {
+                val optKeys = mutableListOf("default", "medina", "bell", "ascending")
+                val optLabels = mutableListOf(
+                    AppLocale.tr(ar, "Default (Pre-Prayer Tone)", "افتراضي (نغمة قبل الصلاة)") + " · " + preToneName,
+                    AppLocale.trToneName("medina", ar),
+                    AppLocale.trToneName("bell", ar),
+                    AppLocale.trToneName("ascending", ar)
+                )
+                if (!fastFile.isNullOrEmpty()) {
+                    optKeys.add(1, "fasting-custom")
+                    optLabels.add(1, AppLocale.tr(ar, "File: ", "ملف: ") + fastFile)
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(AppLocale.tr(ar, "Fasting Alarm Tone", "نغمة منبه الصيام"))
+                    .setItems(optLabels.toTypedArray()) { _, which ->
+                        prefs.edit().putString("fasting_tone_sel", optKeys[which]).apply()
+                        AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                        rebuildSectionBody()
+                    }
+                    .show()
+            }
+        }
+        fastCtrls.addView(fastTonePicker, LinearLayout.LayoutParams(0, dp(this@MainActivity, 38), 1f).apply {
+            marginEnd = dp(this@MainActivity, 6)
+        })
+        fastCtrls.addView(
+            makeUploadButton { pendingRingtoneSlot = "fasting"; chooseRingtone() },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(this@MainActivity, 38)).apply {
+                marginEnd = dp(this@MainActivity, 6)
+            }
+        )
+        if (!fastFile.isNullOrEmpty()) {
+            val delFastToneBtn = LinearLayout(this).apply {
+                gravity = Gravity.CENTER
+                background = roundBox(this@MainActivity, pal.card, 10, pal.dangerBorder, 1)
+                setOnClickListener {
+                    prefs.edit().remove("fasting_tone_uri").remove("fasting_tone_name").apply()
+                    if (prefs.getString("fasting_tone_sel", "default") == "fasting-custom") {
+                        prefs.edit().putString("fasting_tone_sel", "default").apply()
+                    }
+                    AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                    rebuildSectionBody()
+                }
+                addView(VectorIconView(this@MainActivity, "trash", pal.dangerText, 1.9f), LinearLayout.LayoutParams(dp(this@MainActivity, 15), dp(this@MainActivity, 15)))
+            }
+            fastCtrls.addView(delFastToneBtn, LinearLayout.LayoutParams(dp(this@MainActivity, 38), dp(this@MainActivity, 38)).apply {
                 marginEnd = dp(this@MainActivity, 6)
             })
         }
-        remSettingsCard.addView(chipsRow)
+        val fastPlayBtn = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = roundBox(this@MainActivity, pal.card, 10, pal.border, 1)
+            setOnClickListener { toggleTonePreview("fasting", "fasting", selectedPreTone, maxVol) }
+            addView(
+                VectorIconView(this@MainActivity, if (playingPreviewKey == "fasting") "stop" else "play", if (playingPreviewKey == "fasting") pal.tealText else pal.text, 2f),
+                LinearLayout.LayoutParams(dp(this@MainActivity, 15), dp(this@MainActivity, 15))
+            )
+        }
+        fastCtrls.addView(fastPlayBtn, LinearLayout.LayoutParams(dp(this@MainActivity, 38), dp(this@MainActivity, 38)))
+        fastSettingsCard.addView(fastCtrls)
 
-        mainCard.addView(remSettingsCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        // 8b. Fasting Ring Duration (2m / 4m / 6m)
+        fastSettingsCard.addView(makeLabel(this, AppLocale.tr(ar, "Ring Duration", "مدة الرنين"), 15f, pal.text, bold = true).apply {
+            setPadding(0, dp(this@MainActivity, 12), 0, dp(this@MainActivity, 6))
+        })
+        val curFastDur = prefs.getInt("fasting_duration_minutes", 4).let { if (it == 2 || it == 4 || it == 6) it else 4 }
+        val fastDurSeg = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(this@MainActivity, 3), dp(this@MainActivity, 3), dp(this@MainActivity, 3), dp(this@MainActivity, 3))
+            background = roundBox(this@MainActivity, pal.insetAlt, 10, pal.border, 1)
+        }
+        listOf(
+            2 to AppLocale.tr(ar, "2m", "٢ د"),
+            4 to AppLocale.tr(ar, "4m", "٤ د"),
+            6 to AppLocale.tr(ar, "6m", "٦ د")
+        ).forEachIndexed { idx, (mins, label) ->
+            val active = (curFastDur == mins)
+            fastDurSeg.addView(makeLabel(this, label, 14.5f, if (active) pal.tealText else pal.mutedText, bold = active, medium = !active).apply {
+                gravity = Gravity.CENTER
+                background = if (active) roundBox(this@MainActivity, pal.card, 8, pal.border, 1) else null
+                setOnClickListener {
+                    prefs.edit().putInt("fasting_duration_minutes", mins).apply()
+                    AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                    rebuildSectionBody()
+                }
+            }, LinearLayout.LayoutParams(0, dp(this@MainActivity, 34), 1f).apply {
+                if (idx < 2) marginEnd = dp(this@MainActivity, 3)
+            })
+        }
+        fastSettingsCard.addView(fastDurSeg)
+
+        // 8c. Suhoor (ON/OFF + -1 hr / -1.5 hr / -2 hr before Fajr)
+        val suhoorOn = prefs.getBoolean("fasting_suhoor_enabled", true)
+        val suhoorOffMin = prefs.getInt("fasting_suhoor_offset_min", 60).let { if (it == 60 || it == 90 || it == 120) it else 60 }
+        val suhoorBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10))
+            background = roundBox(this@MainActivity, pal.card, 10, pal.borderLight, 1)
+        }
+        val suhoorHdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val suhoorTxtCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(this@MainActivity, 8)
+            }
+        }
+        suhoorTxtCol.addView(makeLabel(this, AppLocale.tr(ar, "Suhoor", "السحور"), 15f, pal.text, bold = true))
+        suhoorTxtCol.addView(makeLabel(this, AppLocale.tr(ar, "Before Fajr", "قبل الفجر"), 13f, pal.mutedText))
+        suhoorHdr.addView(suhoorTxtCol)
+        suhoorHdr.addView(PillSwitchView(this, suhoorOn).apply {
+            setOnClickListener {
+                prefs.edit().putBoolean("fasting_suhoor_enabled", !suhoorOn).apply()
+                AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                rebuildSectionBody()
+            }
+        }, LinearLayout.LayoutParams(dp(this@MainActivity, 46), dp(this@MainActivity, 26)))
+        suhoorBox.addView(suhoorHdr)
+
+        if (suhoorOn) {
+            val suhoorLeadSeg = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(dp(this@MainActivity, 3), dp(this@MainActivity, 3), dp(this@MainActivity, 3), dp(this@MainActivity, 3))
+                background = roundBox(this@MainActivity, pal.insetAlt, 10, pal.border, 1)
+            }
+            listOf(
+                60 to AppLocale.tr(ar, "-1 hr", "قبل ١ س"),
+                90 to AppLocale.tr(ar, "-1.5 hr", "قبل ١.٥ س"),
+                120 to AppLocale.tr(ar, "-2 hr", "قبل ٢ س")
+            ).forEachIndexed { idx, (mins, label) ->
+                val active = (suhoorOffMin == mins)
+                suhoorLeadSeg.addView(makeLabel(this, label, 13.5f, if (active) pal.tealText else pal.mutedText, bold = active, medium = !active).apply {
+                    gravity = Gravity.CENTER
+                    background = if (active) roundBox(this@MainActivity, pal.card, 8, pal.border, 1) else null
+                    setOnClickListener {
+                        prefs.edit().putInt("fasting_suhoor_offset_min", mins).apply()
+                        AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                        rebuildSectionBody()
+                    }
+                }, LinearLayout.LayoutParams(0, dp(this@MainActivity, 32), 1f).apply {
+                    if (idx < 2) marginEnd = dp(this@MainActivity, 3)
+                })
+            }
+            suhoorBox.addView(suhoorLeadSeg, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(this@MainActivity, 8)
+            })
+        }
+        fastSettingsCard.addView(suhoorBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(this@MainActivity, 10)
+        })
+
+        // 8d. Night Prayer (ON/OFF + time picker, default 12:00 PM)
+        val nightOn = prefs.getBoolean("fasting_night_prayer_enabled", true)
+        val nightTime = prefs.getString("fasting_night_prayer_time", "12:00") ?: "12:00"
+        val nightBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10))
+            background = roundBox(this@MainActivity, pal.card, 10, pal.borderLight, 1)
+        }
+        val nightRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val nightTxtCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(this@MainActivity, 8)
+            }
+        }
+        nightTxtCol.addView(makeLabel(this, AppLocale.tr(ar, "Night Prayer", "قيام الليل"), 15f, pal.text, bold = true))
+        nightTxtCol.addView(makeLabel(this, AppLocale.tr(ar, "On fasting day", "في يوم الصيام"), 13f, pal.mutedText))
+        nightRow.addView(nightTxtCol)
+        if (nightOn) {
+            nightRow.addView(makeLabel(this, "⁦" + format24To12(nightTime) + "⁩", 14f, pal.tealText, bold = true).apply {
+                setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 6), dp(this@MainActivity, 10), dp(this@MainActivity, 6))
+                background = roundBox(this@MainActivity, pal.tealSoft, 8, pal.tealBorder, 1)
+                setOnClickListener {
+                    val p = nightTime.split(":")
+                    TimePickerDialog(this@MainActivity, { _, h, m ->
+                        val picked = String.format(Locale.US, "%02d:%02d", h, m)
+                        prefs.edit().putString("fasting_night_prayer_time", picked).apply()
+                        AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                        rebuildSectionBody()
+                    }, p.getOrNull(0)?.toIntOrNull() ?: 12, p.getOrNull(1)?.toIntOrNull() ?: 0, false).show()
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(this@MainActivity, 8)
+            })
+        }
+        nightRow.addView(PillSwitchView(this, nightOn).apply {
+            setOnClickListener {
+                prefs.edit().putBoolean("fasting_night_prayer_enabled", !nightOn).apply()
+                AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                rebuildSectionBody()
+            }
+        }, LinearLayout.LayoutParams(dp(this@MainActivity, 46), dp(this@MainActivity, 26)))
+        nightBox.addView(nightRow)
+        fastSettingsCard.addView(nightBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(this@MainActivity, 8)
+        })
+
+        // 8e. Fasting Reminder (ON/OFF + time picker, Day Before, default 9:00 PM)
+        val fastRemOn = prefs.getBoolean("fasting_reminder_enabled", true)
+        val fastRemTime = prefs.getString("fasting_reminder_time", "21:00") ?: "21:00"
+        val fastRemBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10), dp(this@MainActivity, 10))
+            background = roundBox(this@MainActivity, pal.card, 10, pal.borderLight, 1)
+        }
+        val fastRemRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val fastRemTxtCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(this@MainActivity, 8)
+            }
+        }
+        fastRemTxtCol.addView(makeLabel(this, AppLocale.tr(ar, "Fasting Reminder", "تذكير الصيام"), 15f, pal.text, bold = true))
+        fastRemTxtCol.addView(makeLabel(this, AppLocale.tr(ar, "Day before (skipped in Ramadan)", "في اليوم السابق (يتخطى في رمضان)"), 13f, pal.mutedText))
+        fastRemRow.addView(fastRemTxtCol)
+        if (fastRemOn) {
+            fastRemRow.addView(makeLabel(this, "⁦" + format24To12(fastRemTime) + "⁩", 14f, pal.tealText, bold = true).apply {
+                setPadding(dp(this@MainActivity, 10), dp(this@MainActivity, 6), dp(this@MainActivity, 10), dp(this@MainActivity, 6))
+                background = roundBox(this@MainActivity, pal.tealSoft, 8, pal.tealBorder, 1)
+                setOnClickListener {
+                    val p = fastRemTime.split(":")
+                    TimePickerDialog(this@MainActivity, { _, h, m ->
+                        val picked = String.format(Locale.US, "%02d:%02d", h, m)
+                        prefs.edit().putString("fasting_reminder_time", picked).apply()
+                        AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                        rebuildSectionBody()
+                    }, p.getOrNull(0)?.toIntOrNull() ?: 21, p.getOrNull(1)?.toIntOrNull() ?: 0, false).show()
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(this@MainActivity, 8)
+            })
+        }
+        fastRemRow.addView(PillSwitchView(this, fastRemOn).apply {
+            setOnClickListener {
+                prefs.edit().putBoolean("fasting_reminder_enabled", !fastRemOn).apply()
+                AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                rebuildSectionBody()
+            }
+        }, LinearLayout.LayoutParams(dp(this@MainActivity, 46), dp(this@MainActivity, 26)))
+        fastRemBox.addView(fastRemRow)
+        fastSettingsCard.addView(fastRemBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(this@MainActivity, 8)
+        })
+
+        mainCard.addView(fastSettingsCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(this@MainActivity, 4)
         })
 
@@ -3584,6 +3965,11 @@ class MainActivity : Activity(), SensorEventListener {
                         editor.putString("rem_tone_name", fileName)
                         editor.putString("rem_tone_sel", "reminder-custom")
                     }
+                    slot == "fasting" -> {
+                        editor.putString("fasting_tone_uri", uri.toString())
+                        editor.putString("fasting_tone_name", fileName)
+                        editor.putString("fasting_tone_sel", "fasting-custom")
+                    }
                     slot == "default-adhan" -> {
                         editor.putString("default_adhan_uri", uri.toString())
                         editor.putString("default_adhan_name", fileName)
@@ -3602,7 +3988,7 @@ class MainActivity : Activity(), SensorEventListener {
                     }
                 }
                 editor.apply()
-                if (slot == "reminder") AlarmScheduler.scheduleNextReminder(this)
+                if (slot == "reminder" || slot == "fasting") AlarmScheduler.scheduleNextReminder(this)
                 onCustomRingtoneSelected(fileName, slot)
             }
         }

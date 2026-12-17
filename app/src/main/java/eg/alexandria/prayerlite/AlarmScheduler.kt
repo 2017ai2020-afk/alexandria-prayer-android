@@ -90,7 +90,11 @@ object AlarmScheduler {
         val delayMs = (target.triggerUtcMs - internetNowMs).coerceAtLeast(1000L)
         val triggerWallMs = System.currentTimeMillis() + delayMs
 
-        remIntent.putExtra("alarm_mode", "reminder")
+        if (target.alarmMode == "fasting") {
+            remIntent.putExtra("alarm_mode", "fasting")
+        } else {
+            remIntent.putExtra("alarm_mode", "reminder")
+        }
         remIntent.putExtra("prayer_name", target.title)
         remIntent.putExtra("prayer_time_str", target.timeDisplay)
         remIntent.putExtra("reminder_title", target.title)

@@ -71,10 +71,12 @@ class AlarmForegroundService : Service() {
         val settings = getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         val leadMin = intent?.getIntExtra("lead_minutes", settings.getInt("lead_minutes", 15))
             ?: settings.getInt("lead_minutes", 15)
-        val durationMin = intent?.getIntExtra(
-            "duration_minutes",
-            if (alarmMode == "reminder") settings.getInt("rem_duration_minutes", 4) else settings.getInt("duration_minutes", 2)
-        ) ?: if (alarmMode == "reminder") settings.getInt("rem_duration_minutes", 4) else settings.getInt("duration_minutes", 2)
+        val defaultDur = when (alarmMode) {
+            "reminder" -> settings.getInt("rem_duration_minutes", 4)
+            "fasting" -> settings.getInt("fasting_duration_minutes", 4)
+            else -> settings.getInt("duration_minutes", 2)
+        }
+        val durationMin = intent?.getIntExtra("duration_minutes", defaultDur) ?: defaultDur
 
         val notif = AlarmReceiver.buildAlarmNotification(
             this,
@@ -281,7 +283,16 @@ object ActiveAlarmEngine {
                 val effSel = if (currentReminderToneSel.isNotEmpty()) currentReminderToneSel else (prefs.getString("rem_tone_sel", "default") ?: "default")
                 val effUri = currentReminderToneUri.ifEmpty { prefs.getString("rem_tone_uri", null) ?: "" }
                 when {
-                    (effSel == "custom" || effSel == "reminder-custom") && effUri.isNotEmpty() -> Uri.parse(effUri)
+                    (effSel == "custom" || effSel == "reminder-custom" || effSel == "fasting-custom") && effUri.isNotEmpty() -> Uri.parse(effUri)
+                    effSel == "default" && selectedTone == "custom" && !ringtoneStr.isNullOrEmpty() -> Uri.parse(ringtoneStr)
+                    else -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                }
+            }
+            "fasting" -> {
+                val effSel = if (currentReminderToneSel.isNotEmpty()) currentReminderToneSel else (prefs.getString("fasting_tone_sel", "default") ?: "default")
+                val effUri = currentReminderToneUri.ifEmpty { prefs.getString("fasting_tone_uri", null) ?: "" }
+                when {
+                    (effSel == "custom" || effSel == "fasting-custom" || effSel == "reminder-custom") && effUri.isNotEmpty() -> Uri.parse(effUri)
                     effSel == "default" && selectedTone == "custom" && !ringtoneStr.isNullOrEmpty() -> Uri.parse(ringtoneStr)
                     else -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 }
@@ -756,12 +767,12 @@ object ActiveAlarmEngine {
         })
 
         container.addView(TextView(uiCtx).apply {
-            text = if (currentAlarmMode == "reminder") {
-                currentReminderTitle.ifEmpty { AppLocale.tr(isAr, "Calendar Reminder", "تذكير التقويم") }
-            } else {
-                AppLocale.tr(isAr, "Prayer Times", "مواقيت الصلاة")
+            text = when (currentAlarmMode) {
+                "reminder" -> currentReminderTitle.ifEmpty { AppLocale.tr(isAr, "Calendar Reminder", "تذكير التقويم") }
+                "fasting" -> currentReminderTitle.ifEmpty { AppLocale.tr(isAr, "Fasting", "صيام") }
+                else -> AppLocale.tr(isAr, "Prayer Times", "مواقيت الصلاة")
             }
-            textSize = if (currentAlarmMode == "reminder") 26f else 28f
+            textSize = if (currentAlarmMode == "reminder" || currentAlarmMode == "fasting") 26f else 28f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             letterSpacing = if (isArScript) 0f else -0.02f
             includeFontPadding = false
@@ -771,6 +782,7 @@ object ActiveAlarmEngine {
         container.addView(TextView(uiCtx).apply {
             text = when (currentAlarmMode) {
                 "reminder" -> AppLocale.tr(isAr, "Calendar Reminder", "تذكير التقويم")
+                "fasting" -> AppLocale.tr(isAr, "Fasting", "صيام")
                 "sunrise-backup" -> AppLocale.tr(isAr, "Wake up before sunrise", "استيقظ قبل الشروق")
                 else -> AppLocale.tr(isAr, "Get ready to pray", "استعد للصلاة")
             }
@@ -784,7 +796,7 @@ object ActiveAlarmEngine {
         })
 
         val detailText = when {
-            currentAlarmMode == "reminder" -> currentReminderDetails.ifEmpty {
+            currentAlarmMode == "reminder" || currentAlarmMode == "fasting" -> currentReminderDetails.ifEmpty {
                 if (currentPrayerTimeStr.isNotEmpty()) currentPrayerTimeStr else placeName
             }
             isTest -> AppLocale.tr(isAr, "Test Alarm", "منبه تجريبي") + " · " + placeName

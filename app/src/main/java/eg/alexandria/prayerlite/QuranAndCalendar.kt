@@ -68,12 +68,21 @@ data class HolidayItem(
 data class PinnedReminder(
     val id: String,
     val dateKey: String,
-    val category: String, // vacation | festival | custom
+    val category: String, // vacation | festival | custom | fasting
     val title: String,
     val customTimes: List<String> = emptyList(),
     val customToneSel: String = "default",
     val customToneUri: String = "",
-    val customToneName: String = ""
+    val customToneName: String = "",
+    val customSlots: List<ReminderSlot> = emptyList(),
+    val customDayOffset: String = "global", // global | day_before | same_day
+    val customCustomized: Boolean = false,
+    val suhoorEnabled: Boolean = true,
+    val suhoorOffsetMin: Int = -1, // -1 => inherit global
+    val nightPrayerEnabled: Boolean = true,
+    val nightPrayerTime: String = "", // "" => inherit global
+    val fastingRemEnabled: Boolean = true,
+    val fastingRemTime: String = "" // "" => inherit global
 )
 
 data class HijriParts(val day: Int, val month: Int, val year: Int, val monthName: String, val label: String)
@@ -695,7 +704,7 @@ class HolidayCalendarController(
     private var viewYear = 2026
     private var viewMonth = 11 // 0-based
     private var selectedDateKey = ""
-    private var categoryFilter = "all" // all | vacations | festivals
+    private var categoryFilter = "all" // all | vacations | festivals | fasting
     private var listScope = "month" // month | year
     private var calZoom = 1.0f
     private val apiHolidaysCache = HashMap<String, List<HolidayItem>>()
@@ -720,11 +729,55 @@ class HolidayCalendarController(
                     }
                 }
             }
+            val customSlots = ArrayList<ReminderSlot>()
+            o.optJSONArray("customSlots")?.let { csArr ->
+                for (k in 0 until csArr.length()) {
+                    val so = csArr.optJSONObject(k) ?: continue
+                    val t = so.optString("time", "").trim()
+                    if (t.matches(Regex("^[0-9]{2}:[0-9]{2}$")) && customSlots.none { it.time == t }) {
+                        customSlots.add(ReminderSlot(t, enforceMaxWords(so.optString("note", ""), 5)))
+                    }
+                }
+            }
+            if (customSlots.isEmpty() && customTimes.isNotEmpty()) {
+                for (t in customTimes) customSlots.add(ReminderSlot(t, ""))
+            }
+            val finalTimes = if (customSlots.isNotEmpty()) customSlots.map { it.time } else customTimes
             val customToneSel = o.optString("customToneSel", "default").ifEmpty { "default" }
             val customToneUri = o.optString("customToneUri", "")
             val customToneName = o.optString("customToneName", "")
+            val customDayOffset = o.optString("customDayOffset", "global").let {
+                if (it == "day_before" || it == "same_day") it else "global"
+            }
+            val customCustomized = o.optBoolean("customCustomized", false)
+            val suhoorEnabled = o.optBoolean("suhoorEnabled", true)
+            val suhoorOffsetMin = o.optInt("suhoorOffsetMin", -1)
+            val nightPrayerEnabled = o.optBoolean("nightPrayerEnabled", true)
+            val nightPrayerTime = o.optString("nightPrayerTime", "").trim()
+            val fastingRemEnabled = o.optBoolean("fastingRemEnabled", true)
+            val fastingRemTime = o.optString("fastingRemTime", "").trim()
             if (id.isNotEmpty() && dk.length == 10 && title.isNotEmpty()) {
-                list.add(PinnedReminder(id, dk, cat, title, customTimes.take(3), customToneSel, customToneUri, customToneName))
+                list.add(
+                    PinnedReminder(
+                        id = id,
+                        dateKey = dk,
+                        category = cat,
+                        title = title,
+                        customTimes = finalTimes.take(3),
+                        customToneSel = customToneSel,
+                        customToneUri = customToneUri,
+                        customToneName = customToneName,
+                        customSlots = customSlots.take(3),
+                        customDayOffset = customDayOffset,
+                        customCustomized = customCustomized,
+                        suhoorEnabled = suhoorEnabled,
+                        suhoorOffsetMin = suhoorOffsetMin,
+                        nightPrayerEnabled = nightPrayerEnabled,
+                        nightPrayerTime = nightPrayerTime,
+                        fastingRemEnabled = fastingRemEnabled,
+                        fastingRemTime = fastingRemTime
+                    )
+                )
             }
         }
         return list
@@ -733,17 +786,33 @@ class HolidayCalendarController(
     private fun savePinnedReminders(list: List<PinnedReminder>) {
         val arr = JSONArray()
         for (r in list) {
+            val slotsToSave = (if (r.customSlots.isNotEmpty()) r.customSlots else r.customTimes.map { ReminderSlot(it, "") }).take(3)
             val ctArr = JSONArray()
-            for (t in r.customTimes.take(3)) ctArr.put(t)
+            val csArr = JSONArray()
+            for (s in slotsToSave) {
+                ctArr.put(s.time)
+                csArr.put(JSONObject().put("time", s.time).put("note", enforceMaxWords(s.note, 5)))
+            }
             val obj = JSONObject()
                 .put("id", r.id)
                 .put("dateKey", r.dateKey)
                 .put("category", r.category)
                 .put("title", r.title)
             if (ctArr.length() > 0) obj.put("customTimes", ctArr)
+            if (r.customCustomized || csArr.length() > 0) obj.put("customSlots", csArr)
+            if (r.customCustomized) obj.put("customCustomized", true)
+            if (r.customDayOffset != "global") obj.put("customDayOffset", r.customDayOffset)
             if (r.customToneSel != "default") obj.put("customToneSel", r.customToneSel)
             if (r.customToneUri.isNotEmpty()) obj.put("customToneUri", r.customToneUri)
             if (r.customToneName.isNotEmpty()) obj.put("customToneName", r.customToneName)
+            if (r.category == "fasting") {
+                obj.put("suhoorEnabled", r.suhoorEnabled)
+                if (r.suhoorOffsetMin in listOf(60, 90, 120)) obj.put("suhoorOffsetMin", r.suhoorOffsetMin)
+                obj.put("nightPrayerEnabled", r.nightPrayerEnabled)
+                if (r.nightPrayerTime.isNotEmpty()) obj.put("nightPrayerTime", r.nightPrayerTime)
+                obj.put("fastingRemEnabled", r.fastingRemEnabled)
+                if (r.fastingRemTime.isNotEmpty()) obj.put("fastingRemTime", r.fastingRemTime)
+            }
             arr.put(obj)
         }
         context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
@@ -759,7 +828,7 @@ class HolidayCalendarController(
         val kept = JSONArray()
         for (i in 0 until arr.length()) {
             val k = arr.optString(i, "")
-            val matchesRemoved = removedIds.any { id -> k.startsWith("rem:" + id + ":") }
+            val matchesRemoved = removedIds.any { id -> k.startsWith("rem:" + id + ":") || k.startsWith("fast:" + id + ":") }
             if (!matchesRemoved && k.isNotEmpty()) kept.put(k)
         }
         prefs.edit().putString("sent_reminder_keys_json", kept.toString()).commit()
@@ -780,7 +849,9 @@ class HolidayCalendarController(
         dateKey: String,
         category: String,
         title: String,
-        customTimes: List<String> = emptyList(),
+        customSlots: List<ReminderSlot> = emptyList(),
+        customDayOffset: String = "global",
+        customCustomized: Boolean = false,
         customToneSel: String = "default",
         customToneUri: String = "",
         customToneName: String = ""
@@ -792,7 +863,22 @@ class HolidayCalendarController(
             return
         }
         val newId = System.currentTimeMillis().toString(36) + "-" + (list.size + 1)
-        list.add(PinnedReminder(newId, dateKey, category, clean, customTimes.take(3), customToneSel, customToneUri, customToneName))
+        val normSlots = customSlots.take(3)
+        list.add(
+            PinnedReminder(
+                id = newId,
+                dateKey = dateKey,
+                category = category,
+                title = clean,
+                customTimes = normSlots.map { it.time },
+                customToneSel = customToneSel,
+                customToneUri = customToneUri,
+                customToneName = customToneName,
+                customSlots = normSlots,
+                customDayOffset = customDayOffset,
+                customCustomized = customCustomized
+            )
+        )
         savePinnedReminders(list)
         checkAlarmScheduleFeedback()
     }
@@ -803,24 +889,44 @@ class HolidayCalendarController(
         savePinnedReminders(list)
     }
 
-    private fun openAddReminderDialog(
+    private fun openReminderDialog(
         dateKey: String,
+        todayKey: String,
         palette: AppPalette,
+        existing: PinnedReminder? = null,
         onSaved: () -> Unit
     ) {
         val ar = AppLocale.isAr(context)
+        if (existing == null && dateKey < todayKey) {
+            Toast.makeText(context, AppLocale.tr(ar, "Cannot pin past dates", "لا يمكن التثبيت في تواريخ ماضية"), Toast.LENGTH_SHORT).show()
+            return
+        }
         val prefs = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
-        val isSameDay = (prefs.getString("rem_day_offset", "day_before") == "same_day")
-        val globalTimesDisp = AlexandriaSchedule.savedReminderTimes(context)
-            .joinToString(", ") { AppLocale.format24To12(it, ar) }
+        val globalDayOffset = prefs.getString("rem_day_offset", "day_before") ?: "day_before"
+        val isTodayDate = (dateKey == todayKey)
         val maxVol = prefs.getInt("max_volume", 85).coerceIn(20, 100)
+        val globalSlots = AlexandriaSchedule.savedReminderSlots(context)
 
-        var selectedCat = "custom"
-        var customizeExpanded = false
-        val customTimes = ArrayList<String>()
-        var customToneSel = "default"
-        var customToneUri = ""
-        var customToneName = ""
+        var selectedCat = if (existing != null && existing.category in listOf("vacation", "festival", "custom")) existing.category else "custom"
+        var customizeExpanded = (existing != null)
+        var isCustomized = existing?.customCustomized ?: false
+        val activeSlots = ArrayList<ReminderSlot>().apply {
+            val init = when {
+                existing != null && existing.customCustomized -> existing.customSlots
+                existing != null && existing.customSlots.isNotEmpty() -> existing.customSlots
+                existing != null && existing.customTimes.isNotEmpty() -> existing.customTimes.map { ReminderSlot(it, "") }
+                else -> globalSlots
+            }
+            addAll(init.take(3))
+        }
+        var dayOffState = when {
+            isTodayDate -> "same_day"
+            existing != null && existing.customDayOffset in listOf("day_before", "same_day") -> existing.customDayOffset
+            else -> globalDayOffset
+        }
+        var customToneSel = existing?.customToneSel ?: "default"
+        var customToneUri = existing?.customToneUri ?: ""
+        var customToneName = existing?.customToneName ?: ""
         var isPreviewPlaying = false
 
         val scroll = ScrollView(context)
@@ -867,6 +973,7 @@ class HolidayCalendarController(
 
         val noteInput = EditText(context).apply {
             hint = AppLocale.tr(ar, "Written reminder...", "اكتب تذكيراً...")
+            if (existing != null) setText(existing.title)
             textSize = 16f
             setTextColor(palette.text)
             setHintTextColor(palette.mutedText)
@@ -877,16 +984,25 @@ class HolidayCalendarController(
             topMargin = dp(context, 10)
             bottomMargin = dp(context, 8)
         })
-        wrap.addView(makeLabel(
-            context,
-            AppLocale.formatReminderDialogInfo(isSameDay, globalTimesDisp, ar),
-            14f,
-            palette.mutedText
-        ).apply {
-            setLineSpacing(0f, 1.2f)
-        })
 
-        // Expandable Customize Alarm section (per-event Custom Time(s) & Custom Tone)
+        val summaryInfoTv = makeLabel(context, "", 14f, palette.mutedText).apply {
+            setLineSpacing(0f, 1.2f)
+        }
+        wrap.addView(summaryInfoTv)
+
+        fun updateSummaryLabel() {
+            val timesDisp = if (activeSlots.isEmpty()) {
+                AppLocale.tr(ar, "No active alarms", "لا توجد منبهات نشطة")
+            } else {
+                activeSlots.joinToString(", ") { sl ->
+                    val tStr = AppLocale.format24To12(sl.time, ar)
+                    if (sl.note.isNotEmpty()) "$tStr (" + sl.note + ")" else tStr
+                }
+            }
+            summaryInfoTv.text = AppLocale.formatReminderDialogInfo(dayOffState == "same_day", timesDisp, ar)
+        }
+
+        // Expandable Customize Alarm section (per-event Custom Time(s) + notes, Day Before/Same Day, Custom Tone)
         val customizeToggleRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -896,7 +1012,7 @@ class HolidayCalendarController(
         val customizeTitleTv = makeLabel(context, AppLocale.tr(ar, "Customize Alarm", "تخصيص المنبه"), 14.5f, palette.tealText, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val customizeArrowTv = makeLabel(context, "▸", 14.5f, palette.tealText, bold = true)
+        val customizeArrowTv = makeLabel(context, if (customizeExpanded) "▾" else "▸", 14.5f, palette.tealText, bold = true)
         customizeToggleRow.addView(customizeTitleTv)
         customizeToggleRow.addView(customizeArrowTv)
         wrap.addView(customizeToggleRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -905,7 +1021,7 @@ class HolidayCalendarController(
 
         val customizePanel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
+            visibility = if (customizeExpanded) View.VISIBLE else View.GONE
             setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10))
             background = roundBox(context, palette.cardAlt, 10, palette.border, 1)
         }
@@ -931,64 +1047,171 @@ class HolidayCalendarController(
         customizePanel.addView(customTimesHdr)
 
         val customTimesChips = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(context, 6), 0, dp(context, 8))
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(context, 6), 0, dp(context, 6))
         }
         customizePanel.addView(customTimesChips)
 
+        fun openSlotDialog(editIdx: Int, initTime24: String, initNote: String, refreshFn: () -> Unit) {
+            var chosenTime = initTime24
+            val box = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(context, 16), dp(context, 10), dp(context, 16), dp(context, 6))
+            }
+            box.addView(makeLabel(context, AppLocale.tr(ar, "Time", "الوقت"), 14f, palette.mutedText, bold = true).apply {
+                setPadding(0, 0, 0, dp(context, 5))
+            })
+            val timePill = makeLabel(context, "⁦" + AppLocale.format24To12(chosenTime, ar) + "⁩", 15.5f, palette.tealText, bold = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9))
+                background = roundBox(context, palette.tealSoft, 9, palette.tealBorder, 1)
+                setOnClickListener {
+                    val p = chosenTime.split(":")
+                    TimePickerDialog(context, { _, h, m ->
+                        chosenTime = String.format(Locale.US, "%02d:%02d", h, m)
+                        text = "⁦" + AppLocale.format24To12(chosenTime, ar) + "⁩"
+                    }, p.getOrNull(0)?.toIntOrNull() ?: 10, p.getOrNull(1)?.toIntOrNull() ?: 0, false).show()
+                }
+            }
+            box.addView(timePill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(context, 9)
+            })
+            box.addView(makeLabel(context, AppLocale.tr(ar, "Note (max 5 words)", "ملاحظة (بحد أقصى ٥ كلمات)"), 14f, palette.mutedText, bold = true).apply {
+                setPadding(0, 0, 0, dp(context, 5))
+            })
+            val slotNoteEt = EditText(context).apply {
+                setText(initNote)
+                hint = AppLocale.tr(ar, "Optional note (max 5 words)", "ملاحظة اختيارية (بحد أقصى ٥ كلمات)")
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setTextColor(palette.text)
+                setHintTextColor(palette.mutedText)
+                setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9))
+                background = roundBox(context, palette.cardAlt, 9, palette.border, 1)
+                isSingleLine = true
+                filters = arrayOf(android.text.InputFilter.LengthFilter(60))
+            }
+            box.addView(slotNoteEt)
+            AlertDialog.Builder(context)
+                .setTitle(
+                    if (editIdx >= 0) AppLocale.tr(ar, "Edit Time & Note", "تعديل الوقت والملاحظة")
+                    else AppLocale.tr(ar, "Add Time & Note", "إضافة وقت وملاحظة")
+                )
+                .setView(box)
+                .setPositiveButton(AppLocale.tr(ar, "Save", "حفظ")) { _, _ ->
+                    val cleanNote = enforceMaxWords(slotNoteEt.text.toString(), 5)
+                    isCustomized = true
+                    if (editIdx >= 0 && editIdx < activeSlots.size) {
+                        activeSlots[editIdx] = ReminderSlot(chosenTime, cleanNote)
+                    } else {
+                        val dupIdx = activeSlots.indexOfFirst { it.time == chosenTime }
+                        if (dupIdx >= 0) {
+                            activeSlots[dupIdx] = ReminderSlot(chosenTime, cleanNote)
+                        } else if (activeSlots.size < 3) {
+                            activeSlots.add(ReminderSlot(chosenTime, cleanNote))
+                        }
+                    }
+                    activeSlots.sortBy { it.time }
+                    refreshFn()
+                }
+                .setNegativeButton(AppLocale.tr(ar, "Cancel", "إلغاء"), null)
+                .show()
+        }
+
         fun refreshCustomTimesUi() {
             customTimesChips.removeAllViews()
-            addCustomTimeBtn.visibility = if (customTimes.size < 3) View.VISIBLE else View.GONE
-            if (customTimes.isEmpty()) {
-                customTimesChips.addView(makeLabel(context, AppLocale.tr(ar, "Using global times", "يستخدم الأوقات العامة"), 13.5f, palette.mutedText))
+            addCustomTimeBtn.visibility = if (activeSlots.size < 3) View.VISIBLE else View.GONE
+            if (activeSlots.isEmpty()) {
+                customTimesChips.addView(makeLabel(context, AppLocale.tr(ar, "No active alarms", "لا توجد منبهات نشطة"), 13.5f, palette.mutedText))
+                updateSummaryLabel()
                 return
             }
-            customTimes.forEachIndexed { idx, t24 ->
-                val parts = t24.split(":")
-                val initH = parts.getOrNull(0)?.toIntOrNull() ?: 10
-                val initM = parts.getOrNull(1)?.toIntOrNull() ?: 0
+            activeSlots.forEachIndexed { idx, slot ->
                 val chip = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(context, 8), dp(context, 5), dp(context, 6), dp(context, 5))
+                    setPadding(dp(context, 9), dp(context, 6), dp(context, 8), dp(context, 6))
                     background = roundBox(context, palette.card, 8, palette.tealBorder, 1)
-                    setOnClickListener {
-                        TimePickerDialog(context, { _, h, m ->
-                            val picked = String.format(Locale.US, "%02d:%02d", h, m)
-                            customTimes[idx] = picked
-                            customTimes.sort()
-                            refreshCustomTimesUi()
-                        }, initH, initM, false).show()
-                    }
+                    setOnClickListener { openSlotDialog(idx, slot.time, slot.note, ::refreshCustomTimesUi) }
                 }
-                chip.addView(makeLabel(context, "⁦" + AppLocale.format24To12(t24, ar) + "⁩", 13.5f, palette.tealText, bold = true))
-                chip.addView(makeLabel(context, "  ✕", 13f, palette.dangerText, bold = true).apply {
+                chip.addView(makeLabel(context, "⁦" + AppLocale.format24To12(slot.time, ar) + "⁩", 13.5f, palette.tealText, bold = true).apply {
+                    setPadding(0, 0, dp(context, 8), 0)
+                })
+                chip.addView(makeLabel(
+                    context,
+                    if (slot.note.isNotEmpty()) slot.note else AppLocale.tr(ar, "Add note", "إضافة ملاحظة"),
+                    13f,
+                    if (slot.note.isNotEmpty()) palette.text else palette.mutedText,
+                    medium = slot.note.isNotEmpty()
+                ).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                chip.addView(makeLabel(context, "  ✕", 13.5f, palette.dangerText, bold = true).apply {
+                    setPadding(dp(context, 6), dp(context, 2), dp(context, 4), dp(context, 2))
                     setOnClickListener {
-                        customTimes.removeAt(idx)
+                        isCustomized = true
+                        activeSlots.removeAt(idx)
                         refreshCustomTimesUi()
                     }
                 })
-                customTimesChips.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = dp(context, 5)
+                customTimesChips.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(context, 5)
                 })
             }
+            updateSummaryLabel()
         }
         addCustomTimeBtn.setOnClickListener {
-            if (customTimes.size >= 3) return@setOnClickListener
-            val defH = if (!customTimes.contains("10:00")) 10 else if (!customTimes.contains("22:00")) 22 else 14
-            TimePickerDialog(context, { _, h, m ->
-                val picked = String.format(Locale.US, "%02d:%02d", h, m)
-                if (!customTimes.contains(picked)) {
-                    customTimes.add(picked)
-                    customTimes.sort()
-                    refreshCustomTimesUi()
-                }
-            }, defH, 0, false).show()
+            if (activeSlots.size >= 3) return@setOnClickListener
+            val defTime = when {
+                activeSlots.none { it.time == "10:00" } -> "10:00"
+                activeSlots.none { it.time == "22:00" } -> "22:00"
+                else -> "14:00"
+            }
+            openSlotDialog(-1, defTime, "", ::refreshCustomTimesUi)
         }
         refreshCustomTimesUi()
 
-        // Custom Tone UI ([ Default | Choose File | Play ])
+        // Per-event Reminder Day (Day Before / Same Day; Day Before hidden when dateKey == todayKey)
+        customizePanel.addView(makeLabel(context, AppLocale.tr(ar, "Reminder Day", "يوم التذكير"), 14.5f, palette.text, bold = true).apply {
+            setPadding(0, dp(context, 4), 0, dp(context, 6))
+        })
+        val daySegRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(context, 3), dp(context, 3), dp(context, 3), dp(context, 3))
+            background = roundBox(context, palette.insetAlt, 9, palette.border, 1)
+        }
+        val dayOpts = if (isTodayDate) {
+            listOf("same_day" to AppLocale.tr(ar, "Same Day", "في نفس اليوم"))
+        } else {
+            listOf(
+                "day_before" to AppLocale.tr(ar, "Day Before", "قبل الموعد بيوم"),
+                "same_day" to AppLocale.tr(ar, "Same Day", "في نفس اليوم")
+            )
+        }
+        fun refreshDaySegUi() {
+            daySegRow.removeAllViews()
+            dayOpts.forEachIndexed { idx, (k, lbl) ->
+                val act = (dayOffState == k)
+                daySegRow.addView(makeLabel(context, lbl, 13.5f, if (act) palette.tealHeading else palette.mutedText, bold = act, medium = !act).apply {
+                    gravity = Gravity.CENTER
+                    background = if (act) roundBox(context, palette.card, 7, palette.border, 1) else null
+                    setOnClickListener {
+                        dayOffState = k
+                        refreshDaySegUi()
+                        updateSummaryLabel()
+                    }
+                }, LinearLayout.LayoutParams(0, dp(context, 32), 1f).apply {
+                    if (idx < dayOpts.lastIndex) marginEnd = dp(context, 3)
+                })
+            }
+        }
+        refreshDaySegUi()
+        customizePanel.addView(daySegRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(context, 6)
+        })
+
+        // Custom Tone UI ([ Default | Choose File | (Trash) | Play ])
         customizePanel.addView(makeLabel(context, AppLocale.tr(ar, "Custom Tone", "نغمة مخصصة"), 14.5f, palette.text, bold = true).apply {
             setPadding(0, dp(context, 4), 0, dp(context, 6))
         })
@@ -1108,14 +1331,518 @@ class HolidayCalendarController(
         })
         scroll.addView(wrap)
 
+        val dlgTitle = if (existing != null) {
+            AppLocale.tr(ar, "Edit Reminder", "تعديل التذكير") + " · " + dateKey
+        } else {
+            AppLocale.tr(ar, "Pin Reminder · ", "تثبيت تذكير · ") + dateKey
+        }
+        val posBtnText = if (existing != null) AppLocale.tr(ar, "SAVE", "حفظ") else AppLocale.tr(ar, "Pin", "تثبيت")
+
         AlertDialog.Builder(context)
-            .setTitle(AppLocale.tr(ar, "Pin Reminder · ", "تثبيت تذكير · ") + dateKey)
+            .setTitle(dlgTitle)
             .setView(scroll)
-            .setPositiveButton(AppLocale.tr(ar, "Pin", "تثبيت")) { _, _ ->
+            .setPositiveButton(posBtnText) { _, _ ->
                 TonePreviewPlayer.stop()
                 val txt = noteInput.text.toString().trim()
-                if (txt.isNotEmpty()) {
-                    addReminder(dateKey, selectedCat, txt, customTimes.toList(), customToneSel, customToneUri, customToneName)
+                if (txt.isEmpty()) return@setPositiveButton
+                val saveDayOff = if (isTodayDate) "same_day" else if (dayOffState == globalDayOffset && existing?.customDayOffset == "global") "global" else dayOffState
+                val saveSlots = if (isCustomized) activeSlots.toList() else emptyList()
+                if (existing != null) {
+                    val list = readPinnedReminders()
+                    val idx = list.indexOfFirst { it.id == existing.id }
+                    if (idx >= 0) {
+                        pruneSentKeysForIds(setOf(existing.id))
+                        list[idx] = existing.copy(
+                            category = selectedCat,
+                            title = txt.take(120),
+                            customTimes = saveSlots.map { it.time },
+                            customToneSel = customToneSel,
+                            customToneUri = customToneUri,
+                            customToneName = customToneName,
+                            customSlots = saveSlots,
+                            customDayOffset = saveDayOff,
+                            customCustomized = isCustomized
+                        )
+                        savePinnedReminders(list)
+                        Toast.makeText(context, AppLocale.tr(ar, "Reminder updated", "تم تحديث التذكير"), Toast.LENGTH_SHORT).show()
+                        onSaved()
+                    }
+                } else {
+                    addReminder(
+                        dateKey = dateKey,
+                        category = selectedCat,
+                        title = txt,
+                        customSlots = saveSlots,
+                        customDayOffset = saveDayOff,
+                        customCustomized = isCustomized,
+                        customToneSel = customToneSel,
+                        customToneUri = customToneUri,
+                        customToneName = customToneName
+                    )
+                    onSaved()
+                }
+            }
+            .setNegativeButton(AppLocale.tr(ar, "Cancel", "إلغاء")) { _, _ -> TonePreviewPlayer.stop() }
+            .setOnDismissListener { TonePreviewPlayer.stop() }
+            .show()
+    }
+
+    private fun openFastingDialog(
+        dateKey: String,
+        todayKey: String,
+        palette: AppPalette,
+        existing: PinnedReminder? = null,
+        isRamadan: Boolean = false,
+        onSaved: () -> Unit
+    ) {
+        val ar = AppLocale.isAr(context)
+        if (!isRamadan && existing == null && dateKey < todayKey) {
+            Toast.makeText(context, AppLocale.tr(ar, "Cannot pin past dates", "لا يمكن التثبيت في تواريخ ماضية"), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val prefs = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val maxVol = prefs.getInt("max_volume", 85).coerceIn(20, 100)
+        val gSuhoorEn = prefs.getBoolean("fasting_suhoor_enabled", true)
+        val gSuhoorOff = prefs.getInt("fasting_suhoor_offset_min", 60).let { if (it == 60 || it == 90 || it == 120) it else 60 }
+        val gNightEn = prefs.getBoolean("fasting_night_prayer_enabled", true)
+        val gNightTime = prefs.getString("fasting_night_prayer_time", "12:00")?.ifEmpty { "12:00" } ?: "12:00"
+        val gRemEn = prefs.getBoolean("fasting_reminder_enabled", true)
+        val gRemTime = prefs.getString("fasting_reminder_time", "21:00")?.ifEmpty { "21:00" } ?: "21:00"
+
+        val ovRoot = runCatching { JSONObject(prefs.getString("ramadan_fasting_overrides_json", "") ?: "") }.getOrNull() ?: JSONObject()
+        val ramOv = if (isRamadan) ovRoot.optJSONObject(dateKey) else null
+
+        var suhoorEn = when {
+            isRamadan && ramOv != null -> ramOv.optBoolean("suhoorEnabled", gSuhoorEn)
+            existing != null -> existing.suhoorEnabled
+            else -> gSuhoorEn
+        }
+        var suhoorOffMin = when {
+            isRamadan && ramOv != null -> ramOv.optInt("suhoorOffsetMin", gSuhoorOff).let { if (it == 60 || it == 90 || it == 120) it else gSuhoorOff }
+            existing != null && existing.suhoorOffsetMin in listOf(60, 90, 120) -> existing.suhoorOffsetMin
+            else -> gSuhoorOff
+        }
+        var nightEn = when {
+            isRamadan && ramOv != null -> ramOv.optBoolean("nightPrayerEnabled", gNightEn)
+            existing != null -> existing.nightPrayerEnabled
+            else -> gNightEn
+        }
+        var nightTime = when {
+            isRamadan && ramOv != null -> ramOv.optString("nightPrayerTime", gNightTime).ifEmpty { gNightTime }
+            existing != null && existing.nightPrayerTime.isNotEmpty() -> existing.nightPrayerTime
+            else -> gNightTime
+        }
+        var fastRemEn = if (isRamadan) false else (existing?.fastingRemEnabled ?: gRemEn)
+        var fastRemTime = existing?.fastingRemTime?.ifEmpty { gRemTime } ?: gRemTime
+        var customToneSel = when {
+            isRamadan && ramOv != null -> ramOv.optString("customToneSel", "default").ifEmpty { "default" }
+            existing != null -> existing.customToneSel
+            else -> "default"
+        }
+        var customToneUri = when {
+            isRamadan && ramOv != null -> ramOv.optString("customToneUri", "")
+            existing != null -> existing.customToneUri
+            else -> ""
+        }
+        var customToneName = when {
+            isRamadan && ramOv != null -> ramOv.optString("customToneName", "")
+            existing != null -> existing.customToneName
+            else -> ""
+        }
+        var isPreviewPlaying = false
+
+        val scroll = ScrollView(context)
+        val wrap = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = if (ar) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(context, 16), dp(context, 14), dp(context, 16), dp(context, 8))
+        }
+
+        val noteInput = EditText(context).apply {
+            hint = AppLocale.tr(ar, "Optional note (max 5 words)", "ملاحظة اختيارية (بحد أقصى ٥ كلمات)")
+            val preTitle = existing?.title ?: ""
+            if (preTitle.isNotEmpty() && !preTitle.equals("Fasting", ignoreCase = true) && preTitle != AppLocale.tr(ar, "Fasting", "صيام")) {
+                setText(preTitle)
+            }
+            textSize = 15.5f
+            setTextColor(palette.text)
+            setHintTextColor(palette.mutedText)
+            setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9))
+            background = roundBox(context, palette.cardAlt, 10, palette.border, 1)
+            isSingleLine = true
+            filters = arrayOf(android.text.InputFilter.LengthFilter(60))
+        }
+        if (isRamadan) {
+            wrap.addView(makeLabel(
+                context,
+                AppLocale.tr(ar, "Ramadan days are automatically pinned and cannot be removed.", "أيام رمضان مثبّتة تلقائياً ولا يمكن إزالتها."),
+                13.5f,
+                palette.tealText,
+                medium = true
+            ).apply {
+                setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
+                background = roundBox(context, palette.tealSoft, 9, palette.tealBorder, 1)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(context, 9)
+            })
+        } else {
+            wrap.addView(makeLabel(context, AppLocale.tr(ar, "Note (max 5 words)", "ملاحظة (بحد أقصى ٥ كلمات)"), 14f, palette.mutedText, bold = true).apply {
+                setPadding(0, 0, 0, dp(context, 5))
+            })
+            wrap.addView(noteInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(context, 9)
+            })
+        }
+
+        val controlsCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        wrap.addView(controlsCol)
+
+        fun renderControls() {
+            controlsCol.removeAllViews()
+
+            // Alarm 1: Suhoor
+            val suhoorCard = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10))
+                background = roundBox(context, palette.cardAlt, 10, palette.border, 1)
+            }
+            val sTop = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val sCol = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            sCol.addView(makeLabel(context, AppLocale.tr(ar, "Suhoor", "السحور"), 15f, palette.text, bold = true))
+            sCol.addView(makeLabel(context, AppLocale.tr(ar, "Before Fajr", "قبل الفجر"), 13f, palette.mutedText))
+            sTop.addView(sCol)
+            sTop.addView(PillSwitchView(context, suhoorEn).apply {
+                setOnClickListener {
+                    suhoorEn = !suhoorEn
+                    renderControls()
+                }
+            }, LinearLayout.LayoutParams(dp(context, 46), dp(context, 26)))
+            suhoorCard.addView(sTop)
+
+            if (suhoorEn) {
+                val leadSeg = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(dp(context, 3), dp(context, 3), dp(context, 3), dp(context, 3))
+                    background = roundBox(context, palette.insetAlt, 9, palette.border, 1)
+                }
+                listOf(
+                    60 to AppLocale.tr(ar, "-1 hr", "قبل ١ س"),
+                    90 to AppLocale.tr(ar, "-1.5 hr", "قبل ١.٥ س"),
+                    120 to AppLocale.tr(ar, "-2 hr", "قبل ٢ س")
+                ).forEachIndexed { idx, (mins, lbl) ->
+                    val act = (suhoorOffMin == mins)
+                    leadSeg.addView(makeLabel(context, lbl, 13.5f, if (act) palette.tealHeading else palette.mutedText, bold = act, medium = !act).apply {
+                        gravity = Gravity.CENTER
+                        background = if (act) roundBox(context, palette.card, 7, palette.border, 1) else null
+                        setOnClickListener {
+                            suhoorOffMin = mins
+                            renderControls()
+                        }
+                    }, LinearLayout.LayoutParams(0, dp(context, 32), 1f).apply {
+                        if (idx < 2) marginEnd = dp(context, 3)
+                    })
+                }
+                suhoorCard.addView(leadSeg, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(context, 8)
+                })
+            }
+            controlsCol.addView(suhoorCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(context, 8)
+            })
+
+            // Alarm 2: Night Prayer
+            val nightCard = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10))
+                background = roundBox(context, palette.cardAlt, 10, palette.border, 1)
+            }
+            val nCol = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(context, 8)
+                }
+            }
+            nCol.addView(makeLabel(context, AppLocale.tr(ar, "Night Prayer", "قيام الليل"), 15f, palette.text, bold = true))
+            nCol.addView(makeLabel(context, AppLocale.tr(ar, "On fasting day", "في يوم الصيام"), 13f, palette.mutedText))
+            nightCard.addView(nCol)
+            if (nightEn) {
+                nightCard.addView(makeLabel(context, "⁦" + AppLocale.format24To12(nightTime, ar) + "⁩", 13.5f, palette.tealText, bold = true).apply {
+                    setPadding(dp(context, 9), dp(context, 6), dp(context, 9), dp(context, 6))
+                    background = roundBox(context, palette.tealSoft, 8, palette.tealBorder, 1)
+                    setOnClickListener {
+                        val p = nightTime.split(":")
+                        TimePickerDialog(context, { _, h, m ->
+                            nightTime = String.format(Locale.US, "%02d:%02d", h, m)
+                            renderControls()
+                        }, p.getOrNull(0)?.toIntOrNull() ?: 12, p.getOrNull(1)?.toIntOrNull() ?: 0, false).show()
+                    }
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = dp(context, 8)
+                })
+            }
+            nightCard.addView(PillSwitchView(context, nightEn).apply {
+                setOnClickListener {
+                    nightEn = !nightEn
+                    renderControls()
+                }
+            }, LinearLayout.LayoutParams(dp(context, 46), dp(context, 26)))
+            controlsCol.addView(nightCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(context, 8)
+            })
+
+            // Alarm 3: Fasting Reminder (Day Before) - COMPLETELY HIDDEN AND DISABLED FOR RAMADAN
+            if (!isRamadan) {
+                val remCard = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10))
+                    background = roundBox(context, palette.cardAlt, 10, palette.border, 1)
+                }
+                val rCol = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = dp(context, 8)
+                    }
+                }
+                rCol.addView(makeLabel(context, AppLocale.tr(ar, "Fasting Reminder", "تذكير الصيام"), 15f, palette.text, bold = true))
+                rCol.addView(makeLabel(context, AppLocale.tr(ar, "Day before (skipped in Ramadan)", "في اليوم السابق (يتخطى في رمضان)"), 13f, palette.mutedText))
+                remCard.addView(rCol)
+                if (fastRemEn) {
+                    remCard.addView(makeLabel(context, "⁦" + AppLocale.format24To12(fastRemTime, ar) + "⁩", 13.5f, palette.tealText, bold = true).apply {
+                        setPadding(dp(context, 9), dp(context, 6), dp(context, 9), dp(context, 6))
+                        background = roundBox(context, palette.tealSoft, 8, palette.tealBorder, 1)
+                        setOnClickListener {
+                            val p = fastRemTime.split(":")
+                            TimePickerDialog(context, { _, h, m ->
+                                fastRemTime = String.format(Locale.US, "%02d:%02d", h, m)
+                                renderControls()
+                            }, p.getOrNull(0)?.toIntOrNull() ?: 21, p.getOrNull(1)?.toIntOrNull() ?: 0, false).show()
+                        }
+                    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = dp(context, 8)
+                    })
+                }
+                remCard.addView(PillSwitchView(context, fastRemEn).apply {
+                    setOnClickListener {
+                        fastRemEn = !fastRemEn
+                        renderControls()
+                    }
+                }, LinearLayout.LayoutParams(dp(context, 46), dp(context, 26)))
+                controlsCol.addView(remCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(context, 8)
+                })
+            }
+
+            // Custom Tone row (Default (Global) | Choose File | (Trash) | Play)
+            controlsCol.addView(makeLabel(context, AppLocale.tr(ar, "Custom Tone", "نغمة مخصصة"), 14.5f, palette.text, bold = true).apply {
+                setPadding(0, dp(context, 2), 0, dp(context, 6))
+            })
+            val toneRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val curLabel = when {
+                customToneSel == "fasting-custom" && customToneName.isNotEmpty() -> customToneName
+                customToneSel == "medina" -> AppLocale.trToneName("medina", ar)
+                customToneSel == "bell" -> AppLocale.trToneName("bell", ar)
+                customToneSel == "ascending" -> AppLocale.trToneName("ascending", ar)
+                else -> AppLocale.tr(ar, "Default (Global)", "افتراضي (عام)")
+            }
+            val pickerBtn = makeLabel(context, curLabel, 14f, palette.text, bold = true).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
+                background = roundBox(context, palette.card, 10, palette.border, 1)
+                setOnClickListener {
+                    val optKeys = mutableListOf("default", "medina", "bell", "ascending")
+                    val optLabels = mutableListOf(
+                        AppLocale.tr(ar, "Default (Global)", "افتراضي (عام)"),
+                        AppLocale.trToneName("medina", ar),
+                        AppLocale.trToneName("bell", ar),
+                        AppLocale.trToneName("ascending", ar)
+                    )
+                    if (customToneName.isNotEmpty()) {
+                        optKeys.add(1, "fasting-custom")
+                        optLabels.add(1, AppLocale.tr(ar, "File: ", "ملف: ") + customToneName)
+                    }
+                    AlertDialog.Builder(context)
+                        .setTitle(AppLocale.tr(ar, "Custom Tone", "نغمة مخصصة"))
+                        .setItems(optLabels.toTypedArray()) { _, which ->
+                            customToneSel = optKeys[which]
+                            renderControls()
+                        }
+                        .show()
+                }
+            }
+            toneRow.addView(pickerBtn, LinearLayout.LayoutParams(0, dp(context, 38), 1f).apply { marginEnd = dp(context, 6) })
+
+            val chooseBtn = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(context, 10), 0, dp(context, 10), 0)
+                background = roundBox(context, palette.card, 10, palette.border, 1)
+                setOnClickListener {
+                    (context as? MainActivity)?.openRingtonePickerWithCallback { uriStr, fileName ->
+                        customToneSel = "fasting-custom"
+                        customToneUri = uriStr
+                        customToneName = fileName
+                        renderControls()
+                    }
+                }
+                addView(VectorIconView(context, "upload", palette.tealText, 2f), LinearLayout.LayoutParams(dp(context, 14), dp(context, 14)).apply { marginEnd = dp(context, 5) })
+                addView(makeLabel(context, AppLocale.tr(ar, "Choose File", "اختيار ملف"), 14f, palette.text, bold = true))
+            }
+            toneRow.addView(chooseBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(context, 38)).apply { marginEnd = dp(context, 6) })
+
+            if (customToneName.isNotEmpty()) {
+                val delBtn = LinearLayout(context).apply {
+                    gravity = Gravity.CENTER
+                    background = roundBox(context, palette.card, 10, palette.dangerBorder, 1)
+                    setOnClickListener {
+                        customToneUri = ""
+                        customToneName = ""
+                        if (customToneSel == "fasting-custom") customToneSel = "default"
+                        renderControls()
+                    }
+                    addView(VectorIconView(context, "trash", palette.dangerText, 1.9f), LinearLayout.LayoutParams(dp(context, 14), dp(context, 14)))
+                }
+                toneRow.addView(delBtn, LinearLayout.LayoutParams(dp(context, 36), dp(context, 38)).apply { marginEnd = dp(context, 6) })
+            }
+
+            val playBtn = LinearLayout(context).apply {
+                gravity = Gravity.CENTER
+                background = roundBox(context, palette.card, 10, palette.border, 1)
+                setOnClickListener {
+                    if (isPreviewPlaying) {
+                        TonePreviewPlayer.stop()
+                        isPreviewPlaying = false
+                        renderControls()
+                    } else {
+                        isPreviewPlaying = true
+                        renderControls()
+                        TonePreviewPlayer.playCustomUriOrPreset(
+                            context,
+                            customToneSel,
+                            customToneUri.ifEmpty { null },
+                            maxVol,
+                            "fasting"
+                        ) {
+                            toneRow.post {
+                                isPreviewPlaying = false
+                                renderControls()
+                            }
+                        }
+                    }
+                }
+                addView(
+                    VectorIconView(context, if (isPreviewPlaying) "stop" else "play", if (isPreviewPlaying) palette.tealText else palette.text, 2f),
+                    LinearLayout.LayoutParams(dp(context, 15), dp(context, 15))
+                )
+            }
+            toneRow.addView(playBtn, LinearLayout.LayoutParams(dp(context, 38), dp(context, 38)))
+            controlsCol.addView(toneRow)
+        }
+        renderControls()
+        scroll.addView(wrap)
+
+        val dlgTitle = when {
+            isRamadan -> AppLocale.tr(ar, "Edit Ramadan Fast", "تعديل صيام رمضان") + " · " + dateKey
+            existing != null -> AppLocale.tr(ar, "Edit Fasting", "تعديل الصيام") + " · " + dateKey
+            else -> AppLocale.tr(ar, "Pin Fasting", "تثبيت صيام") + " · " + dateKey
+        }
+        val posText = if (isRamadan || existing != null) AppLocale.tr(ar, "SAVE", "حفظ") else AppLocale.tr(ar, "Pin", "تثبيت")
+
+        AlertDialog.Builder(context)
+            .setTitle(dlgTitle)
+            .setView(scroll)
+            .setPositiveButton(posText) { _, _ ->
+                TonePreviewPlayer.stop()
+                if (isRamadan) {
+                    val newOv = JSONObject()
+                        .put("suhoorEnabled", suhoorEn)
+                        .put("suhoorOffsetMin", suhoorOffMin)
+                        .put("nightPrayerEnabled", nightEn)
+                        .put("nightPrayerTime", nightTime)
+                        .put("customToneSel", customToneSel)
+                        .put("customToneUri", customToneUri)
+                        .put("customToneName", customToneName)
+                    ovRoot.put(dateKey, newOv)
+                    prefs.edit().putString("ramadan_fasting_overrides_json", ovRoot.toString()).commit()
+                    AlarmScheduler.scheduleNextReminder(context)
+                    Toast.makeText(context, AppLocale.tr(ar, "Fasting alarm scheduled", "تمت جدولة منبه الصيام"), Toast.LENGTH_SHORT).show()
+                    onSaved()
+                    return@setPositiveButton
+                }
+                val noteTxt = enforceMaxWords(noteInput.text.toString(), 5)
+                val finalTitle = if (noteTxt.isNotEmpty()) noteTxt else AppLocale.tr(ar, "Fasting", "صيام")
+                val list = readPinnedReminders()
+                if (existing != null) {
+                    val idx = list.indexOfFirst { it.id == existing.id }
+                    if (idx >= 0) {
+                        pruneSentKeysForIds(setOf(existing.id))
+                        list[idx] = existing.copy(
+                            title = finalTitle,
+                            customToneSel = customToneSel,
+                            customToneUri = customToneUri,
+                            customToneName = customToneName,
+                            suhoorEnabled = suhoorEn,
+                            suhoorOffsetMin = suhoorOffMin,
+                            nightPrayerEnabled = nightEn,
+                            nightPrayerTime = nightTime,
+                            fastingRemEnabled = fastRemEn,
+                            fastingRemTime = fastRemTime
+                        )
+                        savePinnedReminders(list)
+                        Toast.makeText(context, AppLocale.tr(ar, "Fasting alarm scheduled", "تمت جدولة منبه الصيام"), Toast.LENGTH_SHORT).show()
+                        onSaved()
+                    }
+                } else {
+                    val existingFastIdx = list.indexOfFirst { it.dateKey == dateKey && it.category == "fasting" }
+                    if (existingFastIdx >= 0) {
+                        val ex = list[existingFastIdx]
+                        pruneSentKeysForIds(setOf(ex.id))
+                        list[existingFastIdx] = ex.copy(
+                            title = finalTitle,
+                            customToneSel = customToneSel,
+                            customToneUri = customToneUri,
+                            customToneName = customToneName,
+                            suhoorEnabled = suhoorEn,
+                            suhoorOffsetMin = suhoorOffMin,
+                            nightPrayerEnabled = nightEn,
+                            nightPrayerTime = nightTime,
+                            fastingRemEnabled = fastRemEn,
+                            fastingRemTime = fastRemTime
+                        )
+                    } else {
+                        val newId = "fast-" + System.currentTimeMillis().toString(36) + "-" + (list.size + 1)
+                        list.add(
+                            PinnedReminder(
+                                id = newId,
+                                dateKey = dateKey,
+                                category = "fasting",
+                                title = finalTitle,
+                                customToneSel = customToneSel,
+                                customToneUri = customToneUri,
+                                customToneName = customToneName,
+                                suhoorEnabled = suhoorEn,
+                                suhoorOffsetMin = suhoorOffMin,
+                                nightPrayerEnabled = nightEn,
+                                nightPrayerTime = nightTime,
+                                fastingRemEnabled = fastRemEn,
+                                fastingRemTime = fastRemTime
+                            )
+                        )
+                    }
+                    savePinnedReminders(list)
+                    Toast.makeText(context, AppLocale.tr(ar, "Fasting day pinned", "تم تثبيت يوم الصيام"), Toast.LENGTH_SHORT).show()
                     onSaved()
                 }
             }
@@ -1154,6 +1881,7 @@ class HolidayCalendarController(
         todayKey: String
     ) {
         root.removeAllViews()
+        AlexandriaSchedule.cleanupExpiredReminders(context, SntpSync.exactInternetNowMs(context))
         val ar = AppLocale.isAr(context)
         root.layoutDirection = if (ar) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         val cc = NativeHolidays.countryCode(place, tzId)
@@ -1171,11 +1899,15 @@ class HolidayCalendarController(
             }
         }
 
-        val filteredList = allMerged.filter {
-            when (categoryFilter) {
-                "vacations" -> it.isVacation
-                "festivals" -> !it.isVacation
-                else -> true
+        val filteredList = if (categoryFilter == "fasting") {
+            emptyList()
+        } else {
+            allMerged.filter {
+                when (categoryFilter) {
+                    "vacations" -> it.isVacation
+                    "festivals" -> !it.isVacation
+                    else -> true
+                }
             }
         }
         val filteredMap = LinkedHashMap<String, MutableList<HolidayItem>>()
@@ -1213,7 +1945,7 @@ class HolidayCalendarController(
             setPadding(dp(context, 8), 0, dp(context, 6), 0)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        titleCol.addView(makeLabel(context, AppLocale.tr(ar, "Holidays", "المناسبات والعطلات"), 18f, palette.text, bold = true).apply {
+        titleCol.addView(makeLabel(context, AppLocale.tr(ar, "Calendar", "التقويم"), 18f, palette.text, bold = true).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
@@ -1302,7 +2034,7 @@ class HolidayCalendarController(
         navRow.addView(nextBox, LinearLayout.LayoutParams(dp(context, 40), dp(context, 40)))
         card.addView(navRow)
 
-        // Segmented Filter Strip (All | Vacations | Festivals)
+        // Segmented Filter Strip (All | Vacations | Festivals | Fasting)
         val segTrack = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(context, 3), dp(context, 3), dp(context, 3), dp(context, 3))
@@ -1311,17 +2043,20 @@ class HolidayCalendarController(
         val filterOpts = listOf(
             "all" to AppLocale.tr(ar, "All", "الكل"),
             "vacations" to AppLocale.tr(ar, "Vacations", "إجازات"),
-            "festivals" to AppLocale.tr(ar, "Festivals", "أعياد")
+            "festivals" to AppLocale.tr(ar, "Festivals", "أعياد"),
+            "fasting" to AppLocale.tr(ar, "Fasting", "صيام")
         )
         for ((fKey, fLabel) in filterOpts) {
             val active = (categoryFilter == fKey)
             val tabBtn = TextView(context).apply {
                 text = fLabel
-                textSize = 15f
+                textSize = 14f
                 gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 setTextColor(if (active) palette.tealHeading else palette.mutedText)
-                setPadding(dp(context, 6), dp(context, 7), dp(context, 6), dp(context, 7))
+                setPadding(dp(context, 4), dp(context, 7), dp(context, 4), dp(context, 7))
                 background = if (active) roundBox(context, palette.card, 9) else null
                 setOnClickListener {
                     categoryFilter = fKey
@@ -1354,14 +2089,15 @@ class HolidayCalendarController(
         fun addLegendDot(dotFill: Int, dotStroke: Int, label: String) {
             legendRow.addView(View(context).apply {
                 background = roundBox(context, dotFill, 3, dotStroke, if (dotStroke != 0) 2 else 0)
-            }, LinearLayout.LayoutParams(dp(context, 10), dp(context, 10)).apply { marginEnd = dp(context, 4) })
-            legendRow.addView(makeLabel(context, label, 13f, palette.mutedText, medium = true).apply {
-                setPadding(dp(context, 2), 0, dp(context, 10), 0)
+            }, LinearLayout.LayoutParams(dp(context, 9), dp(context, 9)).apply { marginEnd = dp(context, 3) })
+            legendRow.addView(makeLabel(context, label, 12.5f, palette.mutedText, medium = true).apply {
+                setPadding(dp(context, 1), 0, dp(context, 7), 0)
             })
         }
         addLegendDot(Color.parseColor("#059669"), 0, AppLocale.tr(ar, "Vacation", "إجازة"))
         addLegendDot(Color.parseColor("#F59E0B"), 0, AppLocale.tr(ar, "Festival", "عيد"))
         addLegendDot(palette.teal, 0, AppLocale.tr(ar, "Pinned", "مثبّت"))
+        addLegendDot(Color.parseColor("#7C3AED"), 0, AppLocale.tr(ar, "Fasting", "صيام"))
         legendOuter.addView(legendRow)
 
         val zoomResetSuffix = AppLocale.tr(ar, "% Reset", "% إعادة")
@@ -1441,6 +2177,9 @@ class HolidayCalendarController(
 
         val vacCellBg = if (palette.dark) Color.parseColor("#092A22") else Color.parseColor("#ECFDF5")
         val festCellBg = if (palette.dark) Color.parseColor("#2A1D09") else Color.parseColor("#FFFBEB")
+        val fastCellBg = if (palette.dark) Color.parseColor("#1E1633") else Color.parseColor("#F5F3FF")
+        val fastTagBg = if (palette.dark) Color.argb(75, 124, 58, 237) else Color.argb(36, 124, 58, 237)
+        val fastTagFg = if (palette.dark) Color.parseColor("#DDD6FE") else Color.parseColor("#5B21B6")
         val friCellBg = if (palette.dark) Color.parseColor("#0D1526") else Color.parseColor("#FAFAF8")
         val emptyCellBg = if (palette.dark) Color.parseColor("#060B17") else Color.parseColor("#F8FAFC")
 
@@ -1450,18 +2189,24 @@ class HolidayCalendarController(
         for (day in 1..daysInMonth) {
             val dk = String.format(Locale.US, "%04d-%02d-%02d", viewYear, viewMonth + 1, day)
             val events = filteredMap[dk].orEmpty()
-            val dayRems = remindersMap[dk].orEmpty()
+            val dayRemsAll = remindersMap[dk].orEmpty()
+            val dayRemsFiltered = if (categoryFilter == "fasting") dayRemsAll.filter { it.category == "fasting" } else dayRemsAll
             val hasVac = events.any { it.isVacation }
             val hasFest = events.any { !it.isVacation }
             val isToday = dk == todayKey
             val isSelected = dk == selectedDateKey
             val isFri = ((firstDow + day - 1) % 7) == 5
             val h = NativeHolidays.hijriPartsForYmd(viewYear, viewMonth + 1, day, ar, cc)
+            val isRamadanDay = (h.month == 9)
+            val hasPinnedFast = dayRemsAll.any { it.category == "fasting" }
+            val showFastCell = isRamadanDay || hasPinnedFast
 
             val cellBg = when {
                 isSelected -> palette.tealSoft
+                categoryFilter == "fasting" && showFastCell -> fastCellBg
                 hasVac -> vacCellBg
                 hasFest -> festCellBg
+                showFastCell -> fastCellBg
                 isFri -> friCellBg
                 else -> palette.card
             }
@@ -1492,6 +2237,7 @@ class HolidayCalendarController(
                     when {
                         isToday -> Color.WHITE
                         hasVac -> if (palette.dark) Color.parseColor("#6EE7B7") else Color.parseColor("#065F46")
+                        showFastCell -> fastTagFg
                         else -> palette.text
                     }
                 )
@@ -1516,8 +2262,36 @@ class HolidayCalendarController(
             })
             cell.addView(topLine)
 
-            if (dayRems.isNotEmpty()) {
-                val pinTag = makeLabel(context, "* " + dayRems.first().title, 11.5f, palette.tealText, bold = true, maxFontScale = 1.15f).apply {
+            if (isRamadanDay && (categoryFilter == "all" || categoryFilter == "fasting")) {
+                val ramTag = makeLabel(context, AppLocale.tr(ar, "Ramadan", "رمضان"), 11f, fastTagFg, bold = true, maxFontScale = 1.15f).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    includeFontPadding = false
+                    letterSpacing = -0.02f
+                    setPadding(dp(context, 3), dp(context, 1), dp(context, 3), dp(context, 1))
+                    background = roundBox(context, fastTagBg, 4)
+                }
+                cell.addView(ramTag, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(context, 2)
+                })
+            } else if (hasPinnedFast && (categoryFilter == "all" || categoryFilter == "fasting")) {
+                val fRem = dayRemsAll.firstOrNull { it.category == "fasting" }
+                val fastTag = makeLabel(context, fRem?.title ?: AppLocale.tr(ar, "Fasting", "صيام"), 11f, fastTagFg, bold = true, maxFontScale = 1.15f).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    includeFontPadding = false
+                    letterSpacing = -0.02f
+                    setPadding(dp(context, 3), dp(context, 1), dp(context, 3), dp(context, 1))
+                    background = roundBox(context, fastTagBg, 4)
+                }
+                cell.addView(fastTag, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(context, 2)
+                })
+            }
+
+            val nonFastRems = dayRemsFiltered.filter { it.category != "fasting" }
+            if (nonFastRems.isNotEmpty() && categoryFilter != "fasting") {
+                val pinTag = makeLabel(context, "* " + nonFastRems.first().title, 11.5f, palette.tealText, bold = true, maxFontScale = 1.15f).apply {
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     includeFontPadding = false
@@ -1608,7 +2382,7 @@ class HolidayCalendarController(
         }
         card.addView(gridHScroll)
 
-        // Selected Day Details Box + Reminder Pinning Controls (12dp radius)
+        // Selected Day Details Box + Reminder & Fasting Pinning Controls (12dp radius)
         val selBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12))
@@ -1632,11 +2406,16 @@ class HolidayCalendarController(
                 }.format(calS.time)
             }.getOrDefault(selectedDateKey)
         } else selectedDateKey
-        val selHijri = if (sp.size == 3) NativeHolidays.hijriPartsForYmd(sp[0].toInt(), sp[1].toInt(), sp[2].toInt(), ar, cc).label else ""
+        val selHijriObj = if (sp.size == 3) NativeHolidays.hijriPartsForYmd(sp[0].toInt(), sp[1].toInt(), sp[2].toInt(), ar, cc) else null
+        val selHijri = selHijriObj?.label ?: ""
+        val selIsRamadan = (selHijriObj?.month == 9)
+        val isPastSelDate = (selectedDateKey < todayKey)
 
         val selLeft = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(context, 8)
+            }
         }
         selLeft.addView(makeLabel(context, prettySel, 16f, palette.text, bold = true))
         if (selHijri.isNotEmpty()) {
@@ -1646,25 +2425,169 @@ class HolidayCalendarController(
         }
         selHdr.addView(selLeft)
 
+        val selBtnsCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
         val addRemBtn = Button(context).apply {
             text = AppLocale.tr(ar, "+ Reminder", "+ تذكير")
             isAllCaps = false
             textSize = 14f
+            alpha = if (isPastSelDate) 0.5f else 1f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
             setPadding(dp(context, 12), 0, dp(context, 12), 0)
             background = roundBox(context, palette.teal, 10)
             setOnClickListener {
-                openAddReminderDialog(selectedDateKey, palette) {
+                openReminderDialog(selectedDateKey, todayKey, palette, null) {
                     renderContent(root, palette, place, tzId, todayKey)
                 }
             }
         }
-        selHdr.addView(addRemBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(context, 36)))
+        selBtnsCol.addView(addRemBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 36)))
+
+        val selFastPinExisting = remindersMap[selectedDateKey].orEmpty().firstOrNull { it.category == "fasting" }
+        val addFastBtn = Button(context).apply {
+            text = AppLocale.tr(ar, "+ Fasting", "+ صيام")
+            isAllCaps = false
+            textSize = 14f
+            alpha = if (!selIsRamadan && isPastSelDate) 0.5f else 1f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(dp(context, 12), 0, dp(context, 12), 0)
+            background = roundBox(context, palette.teal, 10)
+            setOnClickListener {
+                openFastingDialog(
+                    dateKey = selectedDateKey,
+                    todayKey = todayKey,
+                    palette = palette,
+                    existing = if (selIsRamadan) null else selFastPinExisting,
+                    isRamadan = selIsRamadan
+                ) {
+                    renderContent(root, palette, place, tzId, todayKey)
+                }
+            }
+        }
+        selBtnsCol.addView(addFastBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 36)).apply {
+            topMargin = dp(context, 6)
+        })
+        selHdr.addView(selBtnsCol)
         selBox.addView(selHdr)
+
+        val remPrefs = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val gSuhoorEn = remPrefs.getBoolean("fasting_suhoor_enabled", true)
+        val gSuhoorOff = remPrefs.getInt("fasting_suhoor_offset_min", 60).let { if (it == 60 || it == 90 || it == 120) it else 60 }
+        val gNightEn = remPrefs.getBoolean("fasting_night_prayer_enabled", true)
+        val gNightTime = remPrefs.getString("fasting_night_prayer_time", "12:00")?.ifEmpty { "12:00" } ?: "12:00"
+        val gFastRemEn = remPrefs.getBoolean("fasting_reminder_enabled", true)
+        val gFastRemTime = remPrefs.getString("fasting_reminder_time", "21:00")?.ifEmpty { "21:00" } ?: "21:00"
+
+        if (selIsRamadan) {
+            val ovRoot = runCatching { JSONObject(remPrefs.getString("ramadan_fasting_overrides_json", "") ?: "") }.getOrNull()
+            val ramOv = ovRoot?.optJSONObject(selectedDateKey)
+            val sEn = ramOv?.optBoolean("suhoorEnabled", gSuhoorEn) ?: gSuhoorEn
+            val sOff = (ramOv?.optInt("suhoorOffsetMin", gSuhoorOff) ?: gSuhoorOff).let { if (it == 60 || it == 90 || it == 120) it else gSuhoorOff }
+            val nEn = ramOv?.optBoolean("nightPrayerEnabled", gNightEn) ?: gNightEn
+            val nTime = ramOv?.optString("nightPrayerTime", gNightTime)?.ifEmpty { gNightTime } ?: gNightTime
+            val sumParts = ArrayList<String>()
+            if (sEn) sumParts.add(AppLocale.trFastingSubName("suhoor", ar) + " (" + AppLocale.formatFastingLead(sOff, ar) + ")")
+            if (nEn) sumParts.add(AppLocale.trFastingSubName("night", ar) + " ⁦" + AppLocale.format24To12(nTime, ar) + "⁩")
+
+            val ramCard = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
+                background = roundBox(context, fastCellBg, 10, Color.parseColor("#8B5CF6"), 1)
+            }
+            val ramCol = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(context, 8) }
+            }
+            ramCol.addView(makeLabel(context, AppLocale.tr(ar, "Ramadan", "رمضان") + " · " + AppLocale.tr(ar, "Fasting", "صيام"), 15.5f, palette.text, bold = true))
+            ramCol.addView(makeLabel(context, AppLocale.tr(ar, "Auto · Ramadan", "تلقائي · رمضان"), 12.5f, fastTagFg, bold = true))
+            ramCol.addView(makeLabel(
+                context,
+                if (sumParts.isNotEmpty()) sumParts.joinToString(" · ") else AppLocale.tr(ar, "No active alarms", "لا توجد منبهات نشطة"),
+                13.5f,
+                palette.mutedText
+            ))
+            ramCard.addView(ramCol)
+            val editRamBtn = makeLabel(context, AppLocale.tr(ar, "Edit", "تعديل"), 13.5f, palette.tealText, bold = true).apply {
+                setPadding(dp(context, 10), dp(context, 5), dp(context, 10), dp(context, 5))
+                background = roundBox(context, palette.card, 8, palette.tealBorder, 1)
+                setOnClickListener {
+                    openFastingDialog(selectedDateKey, todayKey, palette, null, true) {
+                        renderContent(root, palette, place, tzId, todayKey)
+                    }
+                }
+            }
+            ramCard.addView(editRamBtn)
+            selBox.addView(ramCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(context, 8)
+            })
+        }
 
         val selReminders = remindersMap[selectedDateKey].orEmpty()
         for (rem in selReminders) {
+            if (rem.category == "fasting") {
+                if (selIsRamadan) continue
+                val sEn = rem.suhoorEnabled
+                val sOff = if (rem.suhoorOffsetMin in listOf(60, 90, 120)) rem.suhoorOffsetMin else gSuhoorOff
+                val nEn = rem.nightPrayerEnabled
+                val nTime = rem.nightPrayerTime.ifEmpty { gNightTime }
+                val rEn = rem.fastingRemEnabled
+                val rTime = rem.fastingRemTime.ifEmpty { gFastRemTime }
+                val fParts = ArrayList<String>()
+                if (sEn) fParts.add(AppLocale.trFastingSubName("suhoor", ar) + " (" + AppLocale.formatFastingLead(sOff, ar) + ")")
+                if (nEn) fParts.add(AppLocale.trFastingSubName("night", ar) + " ⁦" + AppLocale.format24To12(nTime, ar) + "⁩")
+                if (rEn) fParts.add(AppLocale.trFastingSubName("reminder", ar) + " ⁦" + AppLocale.format24To12(rTime, ar) + "⁩")
+
+                val fCard = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
+                    background = roundBox(context, fastCellBg, 10, Color.parseColor("#8B5CF6"), 1)
+                }
+                val fCol = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(context, 8) }
+                }
+                fCol.addView(makeLabel(context, AppLocale.tr(ar, "Fasting", "صيام") + if (rem.title != AppLocale.tr(ar, "Fasting", "صيام") && !rem.title.equals("Fasting", ignoreCase = true)) " · " + rem.title else "", 15.5f, palette.text, bold = true))
+                fCol.addView(makeLabel(
+                    context,
+                    if (fParts.isNotEmpty()) fParts.joinToString(" · ") else AppLocale.tr(ar, "No active alarms", "لا توجد منبهات نشطة"),
+                    13.5f,
+                    fastTagFg,
+                    medium = true
+                ).apply { setLineSpacing(0f, 1.2f) })
+                fCard.addView(fCol)
+
+                val editFastBtn = makeLabel(context, AppLocale.tr(ar, "Edit", "تعديل"), 13.5f, palette.tealText, bold = true).apply {
+                    setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
+                    background = roundBox(context, palette.card, 8, palette.tealBorder, 1)
+                    setOnClickListener {
+                        openFastingDialog(selectedDateKey, todayKey, palette, rem, false) {
+                            renderContent(root, palette, place, tzId, todayKey)
+                        }
+                    }
+                }
+                fCard.addView(editFastBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = dp(context, 5)
+                })
+                val delFastBtn = makeLabel(context, AppLocale.tr(ar, "Remove", "حذف"), 13.5f, Color.parseColor("#BE123C"), bold = true).apply {
+                    setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
+                    background = roundBox(context, palette.card, 8, palette.border, 1)
+                    setOnClickListener {
+                        removeReminderById(rem.id)
+                        renderContent(root, palette, place, tzId, todayKey)
+                    }
+                }
+                fCard.addView(delFastBtn)
+                selBox.addView(fCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(context, 8)
+                })
+                continue
+            }
+
             val remCard = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -1676,11 +2599,26 @@ class HolidayCalendarController(
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(context, 8) }
             }
             val rTypeLabel = AppLocale.trReminderCategory(rem.category, ar)
-            val remPrefs = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
-            val remIsSameDay = (remPrefs.getString("rem_day_offset", "day_before") == "same_day")
-            val effTimes = if (rem.customTimes.isNotEmpty()) rem.customTimes else AlexandriaSchedule.savedReminderTimes(context)
-            val timesDisp = effTimes.joinToString(", ") { AppLocale.format24To12(it, ar) }
-            val hasCustom = rem.customTimes.isNotEmpty() || rem.customToneSel != "default"
+            val effDayOffset = when (rem.customDayOffset) {
+                "same_day", "day_before" -> rem.customDayOffset
+                else -> remPrefs.getString("rem_day_offset", "day_before") ?: "day_before"
+            }
+            val remIsSameDay = (effDayOffset == "same_day") || (rem.dateKey == todayKey && rem.customDayOffset == "global")
+            val effSlots = when {
+                rem.customCustomized -> rem.customSlots
+                rem.customSlots.isNotEmpty() -> rem.customSlots
+                rem.customTimes.isNotEmpty() -> rem.customTimes.map { ReminderSlot(it, "") }
+                else -> AlexandriaSchedule.savedReminderSlots(context)
+            }
+            val timesDisp = if (effSlots.isEmpty()) {
+                AppLocale.tr(ar, "No active alarms", "لا توجد منبهات نشطة")
+            } else {
+                effSlots.joinToString(", ") { sl ->
+                    val tStr = AppLocale.format24To12(sl.time, ar)
+                    if (sl.note.isNotEmpty()) "$tStr (" + sl.note + ")" else tStr
+                }
+            }
+            val hasCustom = rem.customCustomized || effSlots != AlexandriaSchedule.savedReminderSlots(context) || rem.customToneSel != "default" || rem.customDayOffset != "global"
             val remLine = AppLocale.formatReminderScheduleLine(rTypeLabel, remIsSameDay, timesDisp, ar) +
                 if (hasCustom) " · " + AppLocale.tr(ar, "Custom", "مخصص") else ""
             remCol.addView(makeLabel(context, rem.title, 15.5f, palette.text, bold = true))
@@ -1688,6 +2626,19 @@ class HolidayCalendarController(
                 setLineSpacing(0f, 1.2f)
             })
             remCard.addView(remCol)
+
+            val editBtn = makeLabel(context, AppLocale.tr(ar, "Edit", "تعديل"), 13.5f, palette.tealText, bold = true).apply {
+                setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
+                background = roundBox(context, palette.card, 8, palette.tealBorder, 1)
+                setOnClickListener {
+                    openReminderDialog(selectedDateKey, todayKey, palette, rem) {
+                        renderContent(root, palette, place, tzId, todayKey)
+                    }
+                }
+            }
+            remCard.addView(editBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(context, 5)
+            })
 
             val delBtn = makeLabel(context, AppLocale.tr(ar, "Remove", "حذف"), 13.5f, Color.parseColor("#BE123C"), bold = true).apply {
                 setPadding(dp(context, 8), dp(context, 5), dp(context, 8), dp(context, 5))
@@ -1704,10 +2655,10 @@ class HolidayCalendarController(
         }
 
         val selEvents = filteredMap[selectedDateKey].orEmpty()
-        if (selEvents.isEmpty() && selReminders.isEmpty()) {
+        if (selEvents.isEmpty() && selReminders.isEmpty() && !selIsRamadan) {
             selBox.addView(makeLabel(
                 context,
-                AppLocale.tr(ar, "No holidays · Tap + Reminder to pin", "لا توجد مناسبات · اضغط تذكير للتثبيت"),
+                AppLocale.tr(ar, "No events or fasting pinned", "لا توجد مناسبات أو صيام مثبّت"),
                 14f,
                 palette.mutedText
             ).apply { setPadding(0, dp(context, 6), 0, 0) })
@@ -1718,6 +2669,7 @@ class HolidayCalendarController(
                 val existingPinned = selReminders.firstOrNull {
                     it.category == evCat && (it.title.equals(ev.name, ignoreCase = true) || it.title.equals(locEvName, ignoreCase = true))
                 }
+                val isEvPast = (ev.dateKey < todayKey)
                 val evCard = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -1741,6 +2693,20 @@ class HolidayCalendarController(
                     setPadding(dp(context, 7), dp(context, 4), dp(context, 7), dp(context, 4))
                     background = roundBox(context, badgeBg, 8)
                 })
+                if (existingPinned != null) {
+                    val evEditChip = makeLabel(context, AppLocale.tr(ar, "Edit", "تعديل"), 13.5f, palette.tealText, bold = true, maxFontScale = 1.2f).apply {
+                        setPadding(dp(context, 8), dp(context, 4), dp(context, 8), dp(context, 4))
+                        background = roundBox(context, palette.cardAlt, 8, palette.tealBorder, 1)
+                        setOnClickListener {
+                            openReminderDialog(ev.dateKey, todayKey, palette, existingPinned) {
+                                renderContent(root, palette, place, tzId, todayKey)
+                            }
+                        }
+                    }
+                    evCard.addView(evEditChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = dp(context, 6)
+                    })
+                }
                 val pinChip = makeLabel(
                     context,
                     if (existingPinned != null) AppLocale.tr(ar, "Pinned", "مثبّت") else AppLocale.tr(ar, "Pin", "تثبيت"),
@@ -1749,6 +2715,7 @@ class HolidayCalendarController(
                     bold = true,
                     maxFontScale = 1.2f
                 ).apply {
+                    alpha = if (existingPinned == null && isEvPast) 0.5f else 1f
                     setPadding(dp(context, 9), dp(context, 4), dp(context, 9), dp(context, 4))
                     background = roundBox(
                         context,
@@ -1760,10 +2727,13 @@ class HolidayCalendarController(
                     setOnClickListener {
                         if (existingPinned != null) {
                             removeReminderById(existingPinned.id)
+                            renderContent(root, palette, place, tzId, todayKey)
+                        } else if (isEvPast) {
+                            Toast.makeText(context, AppLocale.tr(ar, "Cannot pin past dates", "لا يمكن التثبيت في تواريخ ماضية"), Toast.LENGTH_SHORT).show()
                         } else {
                             addReminder(ev.dateKey, evCat, locEvName)
+                            renderContent(root, palette, place, tzId, todayKey)
                         }
-                        renderContent(root, palette, place, tzId, todayKey)
                     }
                 }
                 evCard.addView(pinChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -1820,11 +2790,55 @@ class HolidaysFestivalsListController(
                     }
                 }
             }
+            val customSlots = ArrayList<ReminderSlot>()
+            o.optJSONArray("customSlots")?.let { csArr ->
+                for (k in 0 until csArr.length()) {
+                    val so = csArr.optJSONObject(k) ?: continue
+                    val t = so.optString("time", "").trim()
+                    if (t.matches(Regex("^[0-9]{2}:[0-9]{2}$")) && customSlots.none { it.time == t }) {
+                        customSlots.add(ReminderSlot(t, enforceMaxWords(so.optString("note", ""), 5)))
+                    }
+                }
+            }
+            if (customSlots.isEmpty() && customTimes.isNotEmpty()) {
+                for (t in customTimes) customSlots.add(ReminderSlot(t, ""))
+            }
+            val finalTimes = if (customSlots.isNotEmpty()) customSlots.map { it.time } else customTimes
             val customToneSel = o.optString("customToneSel", "default").ifEmpty { "default" }
             val customToneUri = o.optString("customToneUri", "")
             val customToneName = o.optString("customToneName", "")
+            val customDayOffset = o.optString("customDayOffset", "global").let {
+                if (it == "day_before" || it == "same_day") it else "global"
+            }
+            val customCustomized = o.optBoolean("customCustomized", false)
+            val suhoorEnabled = o.optBoolean("suhoorEnabled", true)
+            val suhoorOffsetMin = o.optInt("suhoorOffsetMin", -1)
+            val nightPrayerEnabled = o.optBoolean("nightPrayerEnabled", true)
+            val nightPrayerTime = o.optString("nightPrayerTime", "").trim()
+            val fastingRemEnabled = o.optBoolean("fastingRemEnabled", true)
+            val fastingRemTime = o.optString("fastingRemTime", "").trim()
             if (id.isNotEmpty() && dk.length == 10 && title.isNotEmpty()) {
-                list.add(PinnedReminder(id, dk, cat, title, customTimes.take(3), customToneSel, customToneUri, customToneName))
+                list.add(
+                    PinnedReminder(
+                        id = id,
+                        dateKey = dk,
+                        category = cat,
+                        title = title,
+                        customTimes = finalTimes.take(3),
+                        customToneSel = customToneSel,
+                        customToneUri = customToneUri,
+                        customToneName = customToneName,
+                        customSlots = customSlots.take(3),
+                        customDayOffset = customDayOffset,
+                        customCustomized = customCustomized,
+                        suhoorEnabled = suhoorEnabled,
+                        suhoorOffsetMin = suhoorOffsetMin,
+                        nightPrayerEnabled = nightPrayerEnabled,
+                        nightPrayerTime = nightPrayerTime,
+                        fastingRemEnabled = fastingRemEnabled,
+                        fastingRemTime = fastingRemTime
+                    )
+                )
             }
         }
         return list
@@ -1833,17 +2847,33 @@ class HolidaysFestivalsListController(
     private fun savePinnedReminders(list: List<PinnedReminder>) {
         val arr = JSONArray()
         for (r in list) {
+            val slotsToSave = (if (r.customSlots.isNotEmpty()) r.customSlots else r.customTimes.map { ReminderSlot(it, "") }).take(3)
             val ctArr = JSONArray()
-            for (t in r.customTimes.take(3)) ctArr.put(t)
+            val csArr = JSONArray()
+            for (s in slotsToSave) {
+                ctArr.put(s.time)
+                csArr.put(JSONObject().put("time", s.time).put("note", enforceMaxWords(s.note, 5)))
+            }
             val obj = JSONObject()
                 .put("id", r.id)
                 .put("dateKey", r.dateKey)
                 .put("category", r.category)
                 .put("title", r.title)
             if (ctArr.length() > 0) obj.put("customTimes", ctArr)
+            if (r.customCustomized || csArr.length() > 0) obj.put("customSlots", csArr)
+            if (r.customCustomized) obj.put("customCustomized", true)
+            if (r.customDayOffset != "global") obj.put("customDayOffset", r.customDayOffset)
             if (r.customToneSel != "default") obj.put("customToneSel", r.customToneSel)
             if (r.customToneUri.isNotEmpty()) obj.put("customToneUri", r.customToneUri)
             if (r.customToneName.isNotEmpty()) obj.put("customToneName", r.customToneName)
+            if (r.category == "fasting") {
+                obj.put("suhoorEnabled", r.suhoorEnabled)
+                if (r.suhoorOffsetMin in listOf(60, 90, 120)) obj.put("suhoorOffsetMin", r.suhoorOffsetMin)
+                obj.put("nightPrayerEnabled", r.nightPrayerEnabled)
+                if (r.nightPrayerTime.isNotEmpty()) obj.put("nightPrayerTime", r.nightPrayerTime)
+                obj.put("fastingRemEnabled", r.fastingRemEnabled)
+                if (r.fastingRemTime.isNotEmpty()) obj.put("fastingRemTime", r.fastingRemTime)
+            }
             arr.put(obj)
         }
         context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
@@ -1859,7 +2889,7 @@ class HolidaysFestivalsListController(
         val kept = JSONArray()
         for (i in 0 until arr.length()) {
             val k = arr.optString(i, "")
-            val matchesRemoved = removedIds.any { id -> k.startsWith("rem:" + id + ":") }
+            val matchesRemoved = removedIds.any { id -> k.startsWith("rem:" + id + ":") || k.startsWith("fast:" + id + ":") }
             if (!matchesRemoved && k.isNotEmpty()) kept.put(k)
         }
         prefs.edit().putString("sent_reminder_keys_json", kept.toString()).commit()
@@ -1897,6 +2927,7 @@ class HolidaysFestivalsListController(
         todayKey: String
     ) {
         root.removeAllViews()
+        AlexandriaSchedule.cleanupExpiredReminders(context, SntpSync.exactInternetNowMs(context))
         val ar = AppLocale.isAr(context)
         root.layoutDirection = if (ar) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         val cc = NativeHolidays.countryCode(place, tzId)

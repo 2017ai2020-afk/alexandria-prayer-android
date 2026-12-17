@@ -119,13 +119,14 @@ class AlarmReceiver : BroadcastReceiver() {
             val isFri = AlexandriaSchedule.isFridayInSavedZone(context, System.currentTimeMillis())
             val displayPrayer = AppLocale.trPrayerName(cleanId, isFri, isAr)
             val notifTitle = when (alarmMode) {
-                "reminder" -> reminderTitle.ifEmpty { prayerName }
+                "reminder", "fasting" -> reminderTitle.ifEmpty { prayerName }
                 "sunrise-backup" -> AppLocale.tr(isAr, "Wake Up Before Sunrise", "استيقظ قبل الشروق")
                 "adhan" -> if (isAr) displayPrayer + " · حان وقت الصلاة" else AppLocale.formatPrayerNow(displayPrayer, false)
                 else -> AppLocale.formatPrayerInMinutes(displayPrayer, leadMin, isAr)
             }
             val notifText = when (alarmMode) {
                 "reminder" -> reminderDetails.ifEmpty { AppLocale.tr(isAr, "Calendar Reminder", "تذكير التقويم") }
+                "fasting" -> reminderDetails.ifEmpty { AppLocale.tr(isAr, "Fasting", "صيام") }
                 "sunrise-backup" -> AppLocale.tr(isAr, "Fajr pre-alarm was missed · Enter stop code before sunrise", "فاتك تنبيه الفجر · أدخل رمز الإيقاف قبل الشروق")
                 "adhan" -> AppLocale.tr(isAr, "Adhan is playing", "الأذان يصدح الآن")
                 else -> AppLocale.tr(isAr, "Get ready to pray · Enter stop code to dismiss", "استعد للصلاة · أدخل رمز الإيقاف لإغلاق المنبه")
@@ -200,13 +201,15 @@ class AlarmReceiver : BroadcastReceiver() {
             val remToneUri = intent.getStringExtra("rem_tone_uri") ?: ""
             val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
             val leadMin = intent.getIntExtra("lead_minutes", settings.getInt("lead_minutes", 15))
-            val durationMin = intent.getIntExtra(
-                "duration_minutes",
-                if (alarmMode == "reminder") settings.getInt("rem_duration_minutes", 4) else settings.getInt("duration_minutes", 2)
-            )
+            val defaultDur = when (alarmMode) {
+                "reminder" -> settings.getInt("rem_duration_minutes", 4)
+                "fasting" -> settings.getInt("fasting_duration_minutes", 4)
+                else -> settings.getInt("duration_minutes", 2)
+            }
+            val durationMin = intent.getIntExtra("duration_minutes", defaultDur)
             val targetUtcMs = intent.getLongExtra("alarm_target_utc_ms", 0L)
 
-            if (alarmMode == "reminder") {
+            if (alarmMode == "reminder" || alarmMode == "fasting") {
                 if (remKey.isNotEmpty()) {
                     val sentArr = runCatching {
                         JSONArray(settings.getString("sent_reminder_keys_json", "[]") ?: "[]")

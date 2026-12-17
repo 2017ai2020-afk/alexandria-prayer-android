@@ -31,6 +31,11 @@ data class PrayerTarget(
     val mode: String = "pre"
 )
 
+data class ReminderSlot(
+    val time: String,
+    val note: String = ""
+)
+
 data class ReminderTarget(
     val key: String,
     val title: String,
@@ -40,7 +45,8 @@ data class ReminderTarget(
     val durationMin: Int,
     val toneSel: String,
     val toneUri: String,
-    val triggerUtcMs: Long
+    val triggerUtcMs: Long,
+    val alarmMode: String = "reminder"
 )
 
 object AlexandriaSchedule {
@@ -588,6 +594,51 @@ object AlexandriaSchedule {
         return parser.parse(dateKey + " " + t24)?.time
     }
 
+    fun savedReminderSlots(context: Context): List<ReminderSlot> {
+        val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val rawSlots = settings.getString("rem_daily_slots_json", null)
+        val out = ArrayList<ReminderSlot>()
+        if (!rawSlots.isNullOrEmpty()) {
+            runCatching { JSONArray(rawSlots) }.getOrNull()?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val t = obj.optString("time", "").trim()
+                    val note = enforceMaxWords(obj.optString("note", ""), 5)
+                    if (t.matches(Regex("^[0-9]{2}:[0-9]{2}$")) && out.none { it.time == t }) {
+                        out.add(ReminderSlot(t, note))
+                    }
+                }
+            }
+        }
+        if (out.isNotEmpty()) return out.take(3)
+        return savedReminderTimes(context).map { ReminderSlot(it, "") }
+    }
+
+    fun saveReminderSlots(context: Context, slots: List<ReminderSlot>) {
+        val dedup = LinkedHashMap<String, ReminderSlot>()
+        for (s in slots) {
+            val t = s.time.trim()
+            if (t.matches(Regex("^[0-9]{2}:[0-9]{2}$")) && !dedup.containsKey(t)) {
+                dedup[t] = ReminderSlot(t, enforceMaxWords(s.note, 5))
+            }
+        }
+        val sorted = dedup.values.sortedBy { it.time }.take(3)
+        val finalSlots = if (sorted.isEmpty()) {
+            listOf(ReminderSlot("10:00", ""), ReminderSlot("22:00", ""))
+        } else sorted
+
+        val slotsArr = JSONArray()
+        val timesArr = JSONArray()
+        for (s in finalSlots) {
+            slotsArr.put(JSONObject().put("time", s.time).put("note", s.note))
+            timesArr.put(s.time)
+        }
+        context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE).edit()
+            .putString("rem_daily_slots_json", slotsArr.toString())
+            .putString("rem_daily_times_json", timesArr.toString())
+            .apply()
+    }
+
     fun savedReminderTimes(context: Context): List<String> {
         val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         val raw = settings.getString("rem_daily_times_json", null)
@@ -606,6 +657,7 @@ object AlexandriaSchedule {
     }
 
     fun saveReminderTimes(context: Context, times: List<String>) {
+        val existingNotes = savedReminderSlots(context).associate { it.time to it.note }
         val cleaned = times
             .map { it.trim() }
             .filter { it.matches(Regex("^[0-9]{2}:[0-9]{2}$")) }
@@ -613,19 +665,144 @@ object AlexandriaSchedule {
             .sorted()
             .take(3)
         val finalTimes = if (cleaned.isEmpty()) listOf("10:00", "22:00") else cleaned
-        val arr = JSONArray()
-        for (t in finalTimes) arr.put(t)
-        context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE).edit()
-            .putString("rem_daily_times_json", arr.toString())
-            .apply()
+        saveReminderSlots(context, finalTimes.map { t -> ReminderSlot(t, existingNotes[t] ?: "") })
+    }
+
+    private fun isDateKeyInRamadan(context: Context, dateKey: String): Boolean {
+        val p = dateKey.split("-")
+        if (p.size != 3) return false
+        val y = p[0].toIntOrNull() ?: return false
+        val m = p[1].toIntOrNull() ?: return false
+        val d = p[2].toIntOrNull() ?: return false
+        val cc = NativeHolidays.countryCode(savedPlaceName(context), savedTimezone(context))
+        return NativeHolidays.hijriPartsForYmd(y, m, d, false, cc).month == 9
+    }
+
+    fun cleanupExpiredReminders(context: Context, internetNowMs: Long) {
+        val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
+        val raw = settings.getString("pinned_reminders_json", null) ?: return
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return
+        if (arr.length() == 0) return
+
+        val tz = TimeZone.getTimeZone(savedTimezone(context))
+        val parser = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { timeZone = tz }
+        val globalSlots = savedReminderSlots(context)
+        val globalDayOffset = settings.getString("rem_day_offset", "day_before") ?: "day_before"
+        val gSuhoorEn = settings.getBoolean("fasting_suhoor_enabled", true)
+        val gSuhoorOff = settings.getInt("fasting_suhoor_offset_min", 60).let { if (it == 90 || it == 120) it else 60 }
+        val gNightEn = settings.getBoolean("fasting_night_prayer_enabled", true)
+        val gNightTime = settings.getString("fasting_night_prayer_time", "12:00")?.ifEmpty { "12:00" } ?: "12:00"
+        val gRemEn = settings.getBoolean("fasting_reminder_enabled", true)
+        val gRemTime = settings.getString("fasting_reminder_time", "21:00")?.ifEmpty { "21:00" } ?: "21:00"
+
+        val kept = JSONArray()
+        val removedIds = HashSet<String>()
+        var changed = false
+
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val id = item.optString("id", "")
+            val dateKey = item.optString("dateKey", "")
+            val cat = item.optString("category", "custom")
+            val title = item.optString("title", "").trim()
+            if (id.isEmpty() || dateKey.length != 10 || title.isEmpty()) {
+                changed = true
+                continue
+            }
+
+            val triggers = ArrayList<Long>()
+            if (cat == "fasting") {
+                val inRamadan = isDateKeyInRamadan(context, dateKey)
+                val sEn = if (item.has("suhoorEnabled")) item.optBoolean("suhoorEnabled", gSuhoorEn) else gSuhoorEn
+                val sOff = item.optInt("suhoorOffsetMin", -1).let { if (it == 60 || it == 90 || it == 120) it else gSuhoorOff }
+                val nEn = if (item.has("nightPrayerEnabled")) item.optBoolean("nightPrayerEnabled", gNightEn) else gNightEn
+                val nTime = item.optString("nightPrayerTime", "").trim().ifEmpty { gNightTime }
+                val rEn = if (item.has("fastingRemEnabled")) item.optBoolean("fastingRemEnabled", gRemEn) else gRemEn
+                val rTime = item.optString("fastingRemTime", "").trim().ifEmpty { gRemTime }
+
+                if (sEn) {
+                    prayerTimestampForDate(context, dateKey, "Fajr")?.let { triggers.add(it - sOff * 60_000L) }
+                }
+                if (nEn) {
+                    parser.parse(dateKey + " " + nTime)?.time?.let { triggers.add(it) }
+                }
+                if (rEn && !inRamadan) {
+                    parser.parse(shiftDateKey(dateKey, -1) + " " + rTime)?.time?.let { triggers.add(it) }
+                }
+                if (triggers.isEmpty()) {
+                    parser.parse(dateKey + " 23:59")?.time?.let { triggers.add(it) }
+                }
+            } else {
+                val isCustomized = item.optBoolean("customCustomized", false)
+                val itemSlots = ArrayList<ReminderSlot>()
+                item.optJSONArray("customSlots")?.let { csArr ->
+                    for (k in 0 until csArr.length()) {
+                        val so = csArr.optJSONObject(k) ?: continue
+                        val t = so.optString("time", "").trim()
+                        if (t.matches(Regex("^[0-9]{2}:[0-9]{2}$")) && itemSlots.none { it.time == t }) {
+                            itemSlots.add(ReminderSlot(t, enforceMaxWords(so.optString("note", ""), 5)))
+                        }
+                    }
+                }
+                if (itemSlots.isEmpty()) {
+                    item.optJSONArray("customTimes")?.let { ctArr ->
+                        for (k in 0 until ctArr.length()) {
+                            val t = ctArr.optString(k, "").trim()
+                            if (t.matches(Regex("^[0-9]{2}:[0-9]{2}$")) && itemSlots.none { it.time == t }) {
+                                itemSlots.add(ReminderSlot(t, ""))
+                            }
+                        }
+                    }
+                }
+                val slotsToUse = when {
+                    isCustomized -> itemSlots.take(3)
+                    itemSlots.isNotEmpty() -> itemSlots.take(3)
+                    else -> globalSlots
+                }
+                val itemDayOff = item.optString("customDayOffset", "global")
+                val effSameDay = when (itemDayOff) {
+                    "same_day" -> true
+                    "day_before" -> false
+                    else -> (globalDayOffset == "same_day")
+                }
+                val trigDate = if (effSameDay) dateKey else shiftDateKey(dateKey, -1)
+                for (sl in slotsToUse) {
+                    parser.parse(trigDate + " " + sl.time)?.time?.let { triggers.add(it) }
+                }
+                if (triggers.isEmpty()) {
+                    parser.parse(dateKey + " 23:59")?.time?.let { triggers.add(it) }
+                }
+            }
+
+            if (triggers.any { it > internetNowMs }) {
+                kept.put(item)
+            } else {
+                changed = true
+                removedIds.add(id)
+            }
+        }
+
+        if (changed) {
+            val edit = settings.edit().putString("pinned_reminders_json", kept.toString())
+            val sentRaw = settings.getString("sent_reminder_keys_json", null)
+            if (!sentRaw.isNullOrEmpty() && removedIds.isNotEmpty()) {
+                runCatching { JSONArray(sentRaw) }.getOrNull()?.let { sa ->
+                    val keptSent = JSONArray()
+                    for (k in 0 until sa.length()) {
+                        val sk = sa.optString(k, "")
+                        val match = removedIds.any { rid -> sk.startsWith("rem:" + rid + ":") || sk.startsWith("fast:" + rid + ":") }
+                        if (!match && sk.isNotEmpty()) keptSent.put(sk)
+                    }
+                    edit.putString("sent_reminder_keys_json", keptSent.toString())
+                }
+            }
+            edit.commit()
+        }
     }
 
     fun nextReminderTarget(context: Context, internetNowMs: Long): ReminderTarget? {
+        cleanupExpiredReminders(context, internetNowMs)
         val settings = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
-        val raw = settings.getString("pinned_reminders_json", null) ?: return null
-        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return null
-        if (arr.length() == 0) return null
-
         val sentRaw = settings.getString("sent_reminder_keys_json", null)
         val sentSet = HashSet<String>()
         if (!sentRaw.isNullOrEmpty()) {
@@ -635,65 +812,245 @@ object AlexandriaSchedule {
         }
 
         val dayOffset = settings.getString("rem_day_offset", "day_before") ?: "day_before"
-        val isSameDay = (dayOffset == "same_day")
         val durationMin = settings.getInt("rem_duration_minutes", 4).let { if (it == 2 || it == 4 || it == 6) it else 4 }
-        val globalTimes = savedReminderTimes(context)
+        val globalSlots = savedReminderSlots(context)
         val globalToneSel = settings.getString("rem_tone_sel", "default") ?: "default"
         val globalToneUri = settings.getString("rem_tone_uri", "") ?: ""
 
+        val fastDurMin = settings.getInt("fasting_duration_minutes", 4).let { if (it == 2 || it == 4 || it == 6) it else 4 }
+        val fastToneSel = settings.getString("fasting_tone_sel", "default") ?: "default"
+        val fastToneUri = settings.getString("fasting_tone_uri", "") ?: ""
+        val gSuhoorEn = settings.getBoolean("fasting_suhoor_enabled", true)
+        val gSuhoorOff = settings.getInt("fasting_suhoor_offset_min", 60).let { if (it == 90 || it == 120) it else 60 }
+        val gNightEn = settings.getBoolean("fasting_night_prayer_enabled", true)
+        val gNightTime = settings.getString("fasting_night_prayer_time", "12:00")?.ifEmpty { "12:00" } ?: "12:00"
+        val gRemEn = settings.getBoolean("fasting_reminder_enabled", true)
+        val gRemTime = settings.getString("fasting_reminder_time", "21:00")?.ifEmpty { "21:00" } ?: "21:00"
+
         val tz = TimeZone.getTimeZone(savedTimezone(context))
         val parser = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { timeZone = tz }
+        val hhmmFmt = SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = tz }
         val isAr = AppLocale.isAr(context)
+        val todayKey = todayDateKey(context, internetNowMs)
+        val cc = NativeHolidays.countryCode(savedPlaceName(context), savedTimezone(context))
 
         var best: ReminderTarget? = null
-        for (i in 0 until arr.length()) {
-            val item = arr.optJSONObject(i) ?: continue
-            val id = item.optString("id", "")
-            val dateKey = item.optString("dateKey", "")
-            val cat = item.optString("category", "custom")
-            val title = item.optString("title", "").trim()
-            if (id.isEmpty() || dateKey.length != 10 || title.isEmpty()) continue
 
-            val customTimesList = ArrayList<String>()
-            item.optJSONArray("customTimes")?.let { ctArr ->
-                for (k in 0 until ctArr.length()) {
-                    val t = ctArr.optString(k, "").trim()
-                    if (t.matches(Regex("^[0-9]{2}:[0-9]{2}$")) && !customTimesList.contains(t)) {
-                        customTimesList.add(t)
+        fun considerCandidate(cand: ReminderTarget) {
+            if (cand.triggerUtcMs <= internetNowMs + 1000L) return
+            if (sentSet.contains(cand.key)) return
+            if (best == null || cand.triggerUtcMs < best!!.triggerUtcMs) {
+                best = cand
+            }
+        }
+
+        // 1. Pinned reminders (including non-Ramadan pinned fasting days)
+        val raw = settings.getString("pinned_reminders_json", null)
+        val arr = if (!raw.isNullOrEmpty()) runCatching { JSONArray(raw) }.getOrNull() else null
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val id = item.optString("id", "")
+                val dateKey = item.optString("dateKey", "")
+                val cat = item.optString("category", "custom")
+                val title = item.optString("title", "").trim()
+                if (id.isEmpty() || dateKey.length != 10 || title.isEmpty()) continue
+
+                val itemToneSel = item.optString("customToneSel", "default").ifEmpty { "default" }
+                val itemToneUri = item.optString("customToneUri", "")
+
+                if (cat == "fasting") {
+                    if (isDateKeyInRamadan(context, dateKey)) continue
+                    val effToneSel = if (itemToneSel != "default") itemToneSel else fastToneSel
+                    val effToneUri = if (itemToneSel != "default") itemToneUri else fastToneUri
+                    val sEn = if (item.has("suhoorEnabled")) item.optBoolean("suhoorEnabled", gSuhoorEn) else gSuhoorEn
+                    val sOff = item.optInt("suhoorOffsetMin", -1).let { if (it == 60 || it == 90 || it == 120) it else gSuhoorOff }
+                    val nEn = if (item.has("nightPrayerEnabled")) item.optBoolean("nightPrayerEnabled", gNightEn) else gNightEn
+                    val nTime = item.optString("nightPrayerTime", "").trim().ifEmpty { gNightTime }
+                    val rEn = if (item.has("fastingRemEnabled")) item.optBoolean("fastingRemEnabled", gRemEn) else gRemEn
+                    val rTime = item.optString("fastingRemTime", "").trim().ifEmpty { gRemTime }
+                    val noteSuffix = if (title.isNotEmpty() && !title.equals("Fasting", ignoreCase = true) && title != AppLocale.tr(isAr, "Fasting", "صيام")) " · " + title else ""
+
+                    if (sEn) {
+                        val fajrMs = prayerTimestampForDate(context, dateKey, "Fajr")
+                        if (fajrMs != null) {
+                            val trigMs = fajrMs - sOff * 60_000L
+                            val t24 = hhmmFmt.format(Date(trigMs))
+                            val disp = AppLocale.format24To12(t24, isAr)
+                            val leadStr = AppLocale.formatFastingLead(sOff, isAr)
+                            considerCandidate(ReminderTarget(
+                                key = "fast:" + id + ":suhoor:" + dateKey + ":" + sOff,
+                                title = AppLocale.trFastingSubName("suhoor", isAr),
+                                category = "fasting",
+                                details = AppLocale.tr(isAr, "Fasting", "صيام") + noteSuffix + " · " + leadStr + " " + AppLocale.trPrayerName("Fajr", false, isAr) + " · ⁦" + disp + "⁩",
+                                timeDisplay = disp,
+                                durationMin = fastDurMin,
+                                toneSel = effToneSel,
+                                toneUri = effToneUri,
+                                triggerUtcMs = trigMs,
+                                alarmMode = "fasting"
+                            ))
+                        }
+                    }
+                    if (nEn) {
+                        val trigMs = parser.parse(dateKey + " " + nTime)?.time
+                        if (trigMs != null) {
+                            val disp = AppLocale.format24To12(nTime, isAr)
+                            considerCandidate(ReminderTarget(
+                                key = "fast:" + id + ":night:" + dateKey + ":" + nTime,
+                                title = AppLocale.trFastingSubName("night", isAr),
+                                category = "fasting",
+                                details = AppLocale.tr(isAr, "Fasting", "صيام") + noteSuffix + " · " + dateKey + " · ⁦" + disp + "⁩",
+                                timeDisplay = disp,
+                                durationMin = fastDurMin,
+                                toneSel = effToneSel,
+                                toneUri = effToneUri,
+                                triggerUtcMs = trigMs,
+                                alarmMode = "fasting"
+                            ))
+                        }
+                    }
+                    if (rEn) {
+                        val prevKey = shiftDateKey(dateKey, -1)
+                        val trigMs = parser.parse(prevKey + " " + rTime)?.time
+                        if (trigMs != null) {
+                            val disp = AppLocale.format24To12(rTime, isAr)
+                            considerCandidate(ReminderTarget(
+                                key = "fast:" + id + ":frem:" + dateKey + ":" + rTime,
+                                title = AppLocale.trFastingSubName("reminder", isAr),
+                                category = "fasting",
+                                details = AppLocale.tr(isAr, "Tomorrow", "غداً") + " (" + dateKey + ")" + noteSuffix + " · ⁦" + disp + "⁩",
+                                timeDisplay = disp,
+                                durationMin = fastDurMin,
+                                toneSel = effToneSel,
+                                toneUri = effToneUri,
+                                triggerUtcMs = trigMs,
+                                alarmMode = "fasting"
+                            ))
+                        }
+                    }
+                    continue
+                }
+
+                val isCustomized = item.optBoolean("customCustomized", false)
+                val customSlotsList = ArrayList<ReminderSlot>()
+                item.optJSONArray("customSlots")?.let { csArr ->
+                    for (k in 0 until csArr.length()) {
+                        val so = csArr.optJSONObject(k) ?: continue
+                        val t = so.optString("time", "").trim()
+                        if (t.matches(Regex("^[0-9]{2}:[0-9]{2}$")) && customSlotsList.none { it.time == t }) {
+                            customSlotsList.add(ReminderSlot(t, enforceMaxWords(so.optString("note", ""), 5)))
+                        }
                     }
                 }
+                if (customSlotsList.isEmpty()) {
+                    item.optJSONArray("customTimes")?.let { ctArr ->
+                        for (k in 0 until ctArr.length()) {
+                            val t = ctArr.optString(k, "").trim()
+                            if (t.matches(Regex("^[0-9]{2}:[0-9]{2}$")) && customSlotsList.none { it.time == t }) {
+                                customSlotsList.add(ReminderSlot(t, ""))
+                            }
+                        }
+                    }
+                }
+                val slotsToUse = when {
+                    isCustomized -> customSlotsList.take(3)
+                    customSlotsList.isNotEmpty() -> customSlotsList.take(3)
+                    else -> globalSlots
+                }
+                if (slotsToUse.isEmpty()) continue
+
+                val itemDayOff = item.optString("customDayOffset", "global")
+                val effDayOffset = if (itemDayOff == "same_day" || itemDayOff == "day_before") itemDayOff else dayOffset
+                val isSameDay = (effDayOffset == "same_day") || (dateKey == todayKey && itemDayOff == "global")
+                val effToneSel = if (itemToneSel != "default") itemToneSel else globalToneSel
+                val effToneUri = if (itemToneSel != "default") itemToneUri else globalToneUri
+                val triggerDateKey = if (isSameDay) dateKey else shiftDateKey(dateKey, -1)
+                val catLabel = AppLocale.trReminderCategory(cat, isAr)
+                val dayTag = if (isSameDay) AppLocale.tr(isAr, "Today", "اليوم") else AppLocale.tr(isAr, "Tomorrow", "غداً")
+
+                for (slot in slotsToUse) {
+                    val triggerMs = parser.parse(triggerDateKey + " " + slot.time)?.time ?: continue
+                    val rKey = "rem:" + id + ":" + effDayOffset + ":" + slot.time + ":" + triggerDateKey
+                    val dispTime = AppLocale.format24To12(slot.time, isAr)
+                    val notePrefix = if (slot.note.isNotEmpty()) slot.note + " · " else ""
+                    val details = notePrefix + catLabel + " · " + dayTag + " (" + dateKey + ") · ⁦" + dispTime + "⁩"
+                    considerCandidate(ReminderTarget(
+                        key = rKey,
+                        title = title,
+                        category = cat,
+                        details = details,
+                        timeDisplay = dispTime,
+                        durationMin = durationMin,
+                        toneSel = effToneSel,
+                        toneUri = effToneUri,
+                        triggerUtcMs = triggerMs,
+                        alarmMode = "reminder"
+                    ))
+                }
             }
-            val timesToUse = if (customTimesList.isNotEmpty()) customTimesList.take(3) else globalTimes
+        }
 
-            val itemToneSel = item.optString("customToneSel", "default").ifEmpty { "default" }
-            val itemToneUri = item.optString("customToneUri", "")
-            val effToneSel = if (itemToneSel != "default") itemToneSel else globalToneSel
-            val effToneUri = if (itemToneSel != "default") itemToneUri else globalToneUri
+        // 2. Automatic Ramadan Fasting Days (Hijri month == 9, Alarm 3 always disabled/skipped)
+        val ovRaw = settings.getString("ramadan_fasting_overrides_json", null)
+        val ovRoot = if (!ovRaw.isNullOrEmpty()) runCatching { JSONObject(ovRaw) }.getOrNull() else null
+        for (dOff in 0..35) {
+            val dk = shiftDateKey(todayKey, dOff)
+            val dpParts = dk.split("-")
+            if (dpParts.size != 3) continue
+            val y = dpParts[0].toIntOrNull() ?: continue
+            val m = dpParts[1].toIntOrNull() ?: continue
+            val d = dpParts[2].toIntOrNull() ?: continue
+            val hp = NativeHolidays.hijriPartsForYmd(y, m, d, isAr, cc)
+            if (hp.month != 9) continue
 
-            val triggerDateKey = if (isSameDay) dateKey else shiftDateKey(dateKey, -1)
-            val catLabel = AppLocale.trReminderCategory(cat, isAr)
-            val dayTag = if (isSameDay) AppLocale.tr(isAr, "Today", "اليوم") else AppLocale.tr(isAr, "Tomorrow", "غداً")
+            val ov = ovRoot?.optJSONObject(dk)
+            val sEn = ov?.optBoolean("suhoorEnabled", gSuhoorEn) ?: gSuhoorEn
+            val sOff = (ov?.optInt("suhoorOffsetMin", -1) ?: -1).let { if (it == 60 || it == 90 || it == 120) it else gSuhoorOff }
+            val nEn = ov?.optBoolean("nightPrayerEnabled", gNightEn) ?: gNightEn
+            val nTime = ov?.optString("nightPrayerTime", "")?.trim()?.ifEmpty { gNightTime } ?: gNightTime
+            val ovToneSel = ov?.optString("customToneSel", "default")?.ifEmpty { "default" } ?: "default"
+            val ovToneUri = ov?.optString("customToneUri", "") ?: ""
+            val effToneSel = if (ovToneSel != "default") ovToneSel else fastToneSel
+            val effToneUri = if (ovToneSel != "default") ovToneUri else fastToneUri
 
-            for (t24 in timesToUse) {
-                val triggerMs = parser.parse(triggerDateKey + " " + t24)?.time ?: continue
-                if (triggerMs <= internetNowMs + 1000L) continue
-                val rKey = "rem:" + id + ":" + dayOffset + ":" + t24 + ":" + triggerDateKey
-                if (sentSet.contains(rKey)) continue
-                val dispTime = AppLocale.format24To12(t24, isAr)
-                val details = catLabel + " · " + dayTag + " (" + dateKey + ") · ⁦" + dispTime + "⁩"
-                val cand = ReminderTarget(
-                    key = rKey,
-                    title = title,
-                    category = cat,
-                    details = details,
-                    timeDisplay = dispTime,
-                    durationMin = durationMin,
-                    toneSel = effToneSel,
-                    toneUri = effToneUri,
-                    triggerUtcMs = triggerMs
-                )
-                if (best == null || cand.triggerUtcMs < best.triggerUtcMs) {
-                    best = cand
+            if (sEn) {
+                val fajrMs = prayerTimestampForDate(context, dk, "Fajr")
+                if (fajrMs != null) {
+                    val trigMs = fajrMs - sOff * 60_000L
+                    val t24 = hhmmFmt.format(Date(trigMs))
+                    val disp = AppLocale.format24To12(t24, isAr)
+                    val leadStr = AppLocale.formatFastingLead(sOff, isAr)
+                    considerCandidate(ReminderTarget(
+                        key = "ramadan:" + dk + ":suhoor:" + sOff,
+                        title = AppLocale.trFastingSubName("suhoor", isAr),
+                        category = "fasting",
+                        details = hp.label + " · " + leadStr + " " + AppLocale.trPrayerName("Fajr", false, isAr) + " · ⁦" + disp + "⁩",
+                        timeDisplay = disp,
+                        durationMin = fastDurMin,
+                        toneSel = effToneSel,
+                        toneUri = effToneUri,
+                        triggerUtcMs = trigMs,
+                        alarmMode = "fasting"
+                    ))
+                }
+            }
+            if (nEn) {
+                val trigMs = parser.parse(dk + " " + nTime)?.time
+                if (trigMs != null) {
+                    val disp = AppLocale.format24To12(nTime, isAr)
+                    considerCandidate(ReminderTarget(
+                        key = "ramadan:" + dk + ":night:" + nTime,
+                        title = AppLocale.trFastingSubName("night", isAr),
+                        category = "fasting",
+                        details = hp.label + " · ⁦" + disp + "⁩",
+                        timeDisplay = disp,
+                        durationMin = fastDurMin,
+                        toneSel = effToneSel,
+                        toneUri = effToneUri,
+                        triggerUtcMs = trigMs,
+                        alarmMode = "fasting"
+                    ))
                 }
             }
         }

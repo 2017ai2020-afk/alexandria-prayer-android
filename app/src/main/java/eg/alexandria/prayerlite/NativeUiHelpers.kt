@@ -528,6 +528,26 @@ object AppLocale {
         }
     }
 
+    fun trFastingSubName(key: String, ar: Boolean): String {
+        val lang = if (ar && activeLang == "en") "ar" else activeLang
+        return when (lang) {
+            "ar" -> when (key) { "suhoor" -> "السحور"; "night" -> "قيام الليل"; else -> "تذكير الصيام" }
+            "id" -> when (key) { "suhoor" -> "Sahur"; "night" -> "Sholat Malam"; else -> "Pengingat Puasa" }
+            "ms" -> when (key) { "suhoor" -> "Sahur"; "night" -> "Solat Malam"; else -> "Peringatan Puasa" }
+            "tr" -> when (key) { "suhoor" -> "Sahur"; "night" -> "Gece Namazı"; else -> "Oruç Hatırlatıcı" }
+            "ur" -> when (key) { "suhoor" -> "سحری"; "night" -> "تہجد / نمازِ شب"; else -> "روزہ یاددہانی" }
+            "fr" -> when (key) { "suhoor" -> "Souhour"; "night" -> "Prière de nuit"; else -> "Rappel Jeûne" }
+            "ru" -> when (key) { "suhoor" -> "Сухур"; "night" -> "Ночная молитва"; else -> "Напоминание о посте" }
+            else -> when (key) { "suhoor" -> "Suhoor"; "night" -> "Night Prayer"; else -> "Fasting Reminder" }
+        }
+    }
+
+    fun formatFastingLead(mins: Int, ar: Boolean): String = when (mins) {
+        120 -> tr(ar, "-2 hr", "-٢ س")
+        90 -> tr(ar, "-1.5 hr", "-١.٥ س")
+        else -> tr(ar, "-1 hr", "-١ س")
+    }
+
     fun formatQuranSub(pageNum: Int, juz: Int, ar: Boolean): String = when (if (ar) "ar" else activeLang) {
         "ar" -> "ص $pageNum/604 · جزء $juz"
         "id" -> "Hal. $pageNum/604 · Juz $juz"
@@ -971,14 +991,14 @@ object AppLocale {
     fun trReminderCategory(cat: String, ar: Boolean): String {
         val lang = if (ar && activeLang == "en") "ar" else activeLang
         return when (lang) {
-            "ar" -> when (cat) { "vacation" -> "إجازة"; "festival" -> "عيد"; else -> "تذكير" }
-            "id" -> when (cat) { "vacation" -> "Libur"; "festival" -> "Hari Raya"; else -> "Pengingat" }
-            "ms" -> when (cat) { "vacation" -> "Cuti"; "festival" -> "Perayaan"; else -> "Peringatan" }
-            "tr" -> when (cat) { "vacation" -> "Tatil"; "festival" -> "Bayram"; else -> "Hatırlatma" }
-            "ur" -> when (cat) { "vacation" -> "تعطیل"; "festival" -> "تہوار"; else -> "یاددہانی" }
-            "fr" -> when (cat) { "vacation" -> "Congé"; "festival" -> "Fête"; else -> "Rappel" }
-            "ru" -> when (cat) { "vacation" -> "Отпуск"; "festival" -> "Праздник"; else -> "Напоминание" }
-            else -> when (cat) { "vacation" -> "Vacation"; "festival" -> "Festival"; else -> "Reminder" }
+            "ar" -> when (cat) { "vacation" -> "إجازة"; "festival" -> "عيد"; "fasting" -> "صيام"; else -> "تذكير" }
+            "id" -> when (cat) { "vacation" -> "Libur"; "festival" -> "Hari Raya"; "fasting" -> "Puasa"; else -> "Pengingat" }
+            "ms" -> when (cat) { "vacation" -> "Cuti"; "festival" -> "Perayaan"; "fasting" -> "Puasa"; else -> "Peringatan" }
+            "tr" -> when (cat) { "vacation" -> "Tatil"; "festival" -> "Bayram"; "fasting" -> "Oruç"; else -> "Hatırlatma" }
+            "ur" -> when (cat) { "vacation" -> "تعطیل"; "festival" -> "تہوار"; "fasting" -> "روزہ"; else -> "یاددہانی" }
+            "fr" -> when (cat) { "vacation" -> "Congé"; "festival" -> "Fête"; "fasting" -> "Jeûne"; else -> "Rappel" }
+            "ru" -> when (cat) { "vacation" -> "Отпуск"; "festival" -> "Праздник"; "fasting" -> "Пост"; else -> "Напоминание" }
+            else -> when (cat) { "vacation" -> "Vacation"; "festival" -> "Festival"; "fasting" -> "Fasting"; else -> "Reminder" }
         }
     }
 
@@ -1546,7 +1566,46 @@ object AppLocale {
             "Tomorrow" to "Besok",
             "2m" to "2m",
             "4m" to "4m",
-            "6m" to "6m"
+            "6m" to "6m",
+            "Calendar" to "Kalender",
+            "Fasting" to "Puasa",
+            "+ Fasting" to "+ Puasa",
+            "Edit" to "Ubah",
+            "SAVE" to "SIMPAN",
+            "Save" to "Simpan",
+            "Edit Reminder" to "Ubah Pengingat",
+            "Edit Fasting" to "Ubah Puasa",
+            "Edit Ramadan Fast" to "Ubah Puasa Ramadan",
+            "Pin Fasting" to "Sematkan Puasa",
+            "Ramadan" to "Ramadan",
+            "Auto · Ramadan" to "Otomatis · Ramadan",
+            "Optional note (max 5 words)" to "Catatan opsional (maks. 5 kata)",
+            "Add note" to "Tambah catatan",
+            "Edit Time & Note" to "Ubah Waktu & Catatan",
+            "Add Time & Note" to "Tambah Waktu & Catatan",
+            "Note (max 5 words)" to "Catatan (maks. 5 kata)",
+            "Fasting Alarm Settings" to "Pengaturan Alarm Puasa",
+            "Fasting Alarm Tone" to "Nada Alarm Puasa",
+            "Suhoor" to "Sahur",
+            "Night Prayer" to "Sholat Malam",
+            "Fasting Reminder" to "Pengingat Puasa",
+            "Before Fajr" to "Sebelum Subuh",
+            "On fasting day" to "Pada hari puasa",
+            "Day before (skipped in Ramadan)" to "Sehari sebelum (nonaktif saat Ramadan)",
+            "-1 hr" to "-1 jam",
+            "-1.5 hr" to "-1,5 jam",
+            "-2 hr" to "-2 jam",
+            "Cannot pin past dates" to "Tidak bisa menyematkan tanggal lalu",
+            "No active alarms" to "Tidak ada alarm aktif",
+            "Fasting day pinned" to "Hari puasa disematkan",
+            "Reminder updated" to "Pengingat diperbarui",
+            "Fasting alarm scheduled" to "Alarm puasa dijadwalkan",
+            "Schedules Suhoor, Night Prayer, and day-before Fasting alarms using the Fasting alarm engine." to "Menjadwalkan alarm Sahur, Sholat Malam, dan Pengingat Puasa sehari sebelumnya.",
+            "Ramadan days are automatically pinned and cannot be removed." to "Hari Ramadan disematkan otomatis dan tidak dapat dihapus.",
+            "Day-Before Fasting Reminder is disabled and hidden during Ramadan." to "Pengingat Puasa sehari sebelumnya dinonaktifkan saat Ramadan.",
+            "Tap chip to edit time or 5-word note" to "Ketuk chip untuk ubah waktu atau catatan 5 kata",
+            "Time" to "Waktu",
+            "No events or fasting pinned" to "Belum ada acara atau puasa"
         ),
         "ms" to mapOf(
             "Prayer Times" to "Waktu Solat",
@@ -1798,7 +1857,46 @@ object AppLocale {
             "Tomorrow" to "Esok",
             "2m" to "2m",
             "4m" to "4m",
-            "6m" to "6m"
+            "6m" to "6m",
+            "Calendar" to "Kalendar",
+            "Fasting" to "Puasa",
+            "+ Fasting" to "+ Puasa",
+            "Edit" to "Sunting",
+            "SAVE" to "SIMPAN",
+            "Save" to "Simpan",
+            "Edit Reminder" to "Sunting Peringatan",
+            "Edit Fasting" to "Sunting Puasa",
+            "Edit Ramadan Fast" to "Sunting Puasa Ramadan",
+            "Pin Fasting" to "Semat Puasa",
+            "Ramadan" to "Ramadan",
+            "Auto · Ramadan" to "Auto · Ramadan",
+            "Optional note (max 5 words)" to "Nota pilihan (maks 5 patah kata)",
+            "Add note" to "Tambah nota",
+            "Edit Time & Note" to "Sunting Masa & Nota",
+            "Add Time & Note" to "Tambah Masa & Nota",
+            "Note (max 5 words)" to "Nota (maks 5 patah kata)",
+            "Fasting Alarm Settings" to "Tetapan Penggera Puasa",
+            "Fasting Alarm Tone" to "Nada Penggera Puasa",
+            "Suhoor" to "Sahur",
+            "Night Prayer" to "Solat Malam",
+            "Fasting Reminder" to "Peringatan Puasa",
+            "Before Fajr" to "Sebelum Subuh",
+            "On fasting day" to "Pada hari puasa",
+            "Day before (skipped in Ramadan)" to "Sehari sebelum (langkau di Ramadan)",
+            "-1 hr" to "-1 jam",
+            "-1.5 hr" to "-1.5 jam",
+            "-2 hr" to "-2 jam",
+            "Cannot pin past dates" to "Tidak boleh semat tarikh lepas",
+            "No active alarms" to "Tiada penggera aktif",
+            "Fasting day pinned" to "Hari puasa disemat",
+            "Reminder updated" to "Peringatan dikemas kini",
+            "Fasting alarm scheduled" to "Penggera puasa dijadualkan",
+            "Schedules Suhoor, Night Prayer, and day-before Fasting alarms using the Fasting alarm engine." to "Menjadualkan penggera Sahur, Solat Malam, dan Peringatan Puasa sehari sebelum.",
+            "Ramadan days are automatically pinned and cannot be removed." to "Hari Ramadan disemat secara automatik dan tidak boleh dipadam.",
+            "Day-Before Fasting Reminder is disabled and hidden during Ramadan." to "Peringatan Puasa sehari sebelum dinyahaktif dan disembunyikan semasa Ramadan.",
+            "Tap chip to edit time or 5-word note" to "Ketik cip untuk sunting masa atau nota",
+            "Time" to "Masa",
+            "No events or fasting pinned" to "Tiada acara atau puasa disemat"
         ),
         "tr" to mapOf(
             "Prayer Times" to "Namaz Vakitleri",
@@ -2050,7 +2148,46 @@ object AppLocale {
             "Tomorrow" to "Yarın",
             "2m" to "2 dk",
             "4m" to "4 dk",
-            "6m" to "6 dk"
+            "6m" to "6 dk",
+            "Calendar" to "Takvim",
+            "Fasting" to "Oruç",
+            "+ Fasting" to "+ Oruç",
+            "Edit" to "Düzenle",
+            "SAVE" to "KAYDET",
+            "Save" to "Kaydet",
+            "Edit Reminder" to "Hatırlatıcıyı Düzenle",
+            "Edit Fasting" to "Orucu Düzenle",
+            "Edit Ramadan Fast" to "Ramazan Orucunu Düzenle",
+            "Pin Fasting" to "Oruç Sabitle",
+            "Ramadan" to "Ramazan",
+            "Auto · Ramadan" to "Otomatik · Ramazan",
+            "Optional note (max 5 words)" to "İsteğe bağlı not (en fazla 5 kelime)",
+            "Add note" to "Not ekle",
+            "Edit Time & Note" to "Saat ve Notu Düzenle",
+            "Add Time & Note" to "Saat ve Not Ekle",
+            "Note (max 5 words)" to "Not (en fazla 5 kelime)",
+            "Fasting Alarm Settings" to "Oruç Alarm Ayarları",
+            "Fasting Alarm Tone" to "Oruç Alarm Sesi",
+            "Suhoor" to "Sahur",
+            "Night Prayer" to "Gece Namazı",
+            "Fasting Reminder" to "Oruç Hatırlatıcı",
+            "Before Fajr" to "İmsaktan önce",
+            "On fasting day" to "Oruç gününde",
+            "Day before (skipped in Ramadan)" to "Bir gün önce (Ramazan'da kapalı)",
+            "-1 hr" to "-1 sa",
+            "-1.5 hr" to "-1.5 sa",
+            "-2 hr" to "-2 sa",
+            "Cannot pin past dates" to "Geçmiş tarihler sabitlenemez",
+            "No active alarms" to "Etkin alarm yok",
+            "Fasting day pinned" to "Oruç günü sabitlendi",
+            "Reminder updated" to "Hatırlatıcı güncellendi",
+            "Fasting alarm scheduled" to "Oruç alarmı planlandı",
+            "Schedules Suhoor, Night Prayer, and day-before Fasting alarms using the Fasting alarm engine." to "Oruç alarm motoruyla Sahur, Gece Namazı ve bir gün önceki Oruç hatırlatıcısını kurar.",
+            "Ramadan days are automatically pinned and cannot be removed." to "Ramazan günleri otomatik sabitlenir ve silinemez.",
+            "Day-Before Fasting Reminder is disabled and hidden during Ramadan." to "Bir gün önceki Oruç Hatırlatıcısı Ramazan boyunca devre dışı ve gizlidir.",
+            "Tap chip to edit time or 5-word note" to "Saat veya 5 kelimelik not için dokunun",
+            "Time" to "Saat",
+            "No events or fasting pinned" to "Sabitlenmiş etkinlik veya oruç yok"
         ),
         "ur" to mapOf(
             "Prayer Times" to "اوقاتِ نماز",
@@ -2302,7 +2439,46 @@ object AppLocale {
             "Tomorrow" to "کل",
             "2m" to "2 منٹ",
             "4m" to "4 منٹ",
-            "6m" to "6 منٹ"
+            "6m" to "6 منٹ",
+            "Calendar" to "کیلنڈر",
+            "Fasting" to "روزہ",
+            "+ Fasting" to "+ روزہ",
+            "Edit" to "ترمیم",
+            "SAVE" to "محفوظ",
+            "Save" to "محفوظ",
+            "Edit Reminder" to "یاددہانی میں ترمیم",
+            "Edit Fasting" to "روزہ میں ترمیم",
+            "Edit Ramadan Fast" to "رمضان روزہ کی ترمیم",
+            "Pin Fasting" to "روزہ محفوظ کریں",
+            "Ramadan" to "رمضان",
+            "Auto · Ramadan" to "خودکار · رمضان",
+            "Optional note (max 5 words)" to "اختیاری نوٹ (زیادہ سے زیادہ 5 الفاظ)",
+            "Add note" to "نوٹ شامل کریں",
+            "Edit Time & Note" to "وقت اور نوٹ میں ترمیم",
+            "Add Time & Note" to "وقت اور نوٹ شامل کریں",
+            "Note (max 5 words)" to "نوٹ (زیادہ سے زیادہ 5 الفاظ)",
+            "Fasting Alarm Settings" to "روزہ الارم کی ترتیبات",
+            "Fasting Alarm Tone" to "روزہ الارم کی آواز",
+            "Suhoor" to "سحری",
+            "Night Prayer" to "تہجد / نمازِ شب",
+            "Fasting Reminder" to "روزہ یاددہانی",
+            "Before Fajr" to "فجر سے پہلے",
+            "On fasting day" to "روزے کے دن",
+            "Day before (skipped in Ramadan)" to "ایک دن پہلے (رمضان میں بند)",
+            "-1 hr" to "-1 گھنٹہ",
+            "-1.5 hr" to "-1.5 گھنٹہ",
+            "-2 hr" to "-2 گھنٹے",
+            "Cannot pin past dates" to "گزری ہوئی تاریخ محفوظ نہیں ہو سکتی",
+            "No active alarms" to "کوئی فعال الارم نہیں",
+            "Fasting day pinned" to "روزے کا دن محفوظ ہو گیا",
+            "Reminder updated" to "یاددہانی اپ ڈیٹ ہو گئی",
+            "Fasting alarm scheduled" to "روزہ الارم مقرر ہو گیا",
+            "Schedules Suhoor, Night Prayer, and day-before Fasting alarms using the Fasting alarm engine." to "سحری، تہجد اور ایک دن پہلے روزے کی یاددہانی کے الارم مقرر کرتا ہے۔",
+            "Ramadan days are automatically pinned and cannot be removed." to "رمضان کے ایام خودکار محفوظ ہیں اور حذف نہیں ہو سکتے۔",
+            "Day-Before Fasting Reminder is disabled and hidden during Ramadan." to "رمضان میں ایک دن پہلے روزے کی یاددہانی خودکار بند اور مخفی رہتی ہے۔",
+            "Tap chip to edit time or 5-word note" to "وقت یا 5 الفاظ کا نوٹ بدلنے کے لیے دبائیں",
+            "Time" to "وقت",
+            "No events or fasting pinned" to "کوئی تقریب یا روزہ محفوظ نہیں"
         ),
         "fr" to mapOf(
             "Prayer Times" to "Heures de Prière",
@@ -2554,7 +2730,46 @@ object AppLocale {
             "Tomorrow" to "Demain",
             "2m" to "2m",
             "4m" to "4m",
-            "6m" to "6m"
+            "6m" to "6m",
+            "Calendar" to "Calendrier",
+            "Fasting" to "Jeûne",
+            "+ Fasting" to "+ Jeûne",
+            "Edit" to "Modifier",
+            "SAVE" to "ENREGISTRER",
+            "Save" to "Enregistrer",
+            "Edit Reminder" to "Modifier le rappel",
+            "Edit Fasting" to "Modifier le jeûne",
+            "Edit Ramadan Fast" to "Modifier le jeûne de Ramadan",
+            "Pin Fasting" to "Épingler un jeûne",
+            "Ramadan" to "Ramadan",
+            "Auto · Ramadan" to "Auto · Ramadan",
+            "Optional note (max 5 words)" to "Note optionnelle (5 mots max)",
+            "Add note" to "Ajouter note",
+            "Edit Time & Note" to "Modifier heure et note",
+            "Add Time & Note" to "Ajouter heure et note",
+            "Note (max 5 words)" to "Note (5 mots max)",
+            "Fasting Alarm Settings" to "Réglages Alarme Jeûne",
+            "Fasting Alarm Tone" to "Sonnerie Alarme Jeûne",
+            "Suhoor" to "Souhour",
+            "Night Prayer" to "Prière de nuit",
+            "Fasting Reminder" to "Rappel Jeûne",
+            "Before Fajr" to "Avant Fajr",
+            "On fasting day" to "Le jour du jeûne",
+            "Day before (skipped in Ramadan)" to "La veille (désactivé au Ramadan)",
+            "-1 hr" to "-1 h",
+            "-1.5 hr" to "-1,5 h",
+            "-2 hr" to "-2 h",
+            "Cannot pin past dates" to "Impossible d'épingler une date passée",
+            "No active alarms" to "Aucune alarme active",
+            "Fasting day pinned" to "Jour de jeûne épinglé",
+            "Reminder updated" to "Rappel mis à jour",
+            "Fasting alarm scheduled" to "Alarme de jeûne programmée",
+            "Schedules Suhoor, Night Prayer, and day-before Fasting alarms using the Fasting alarm engine." to "Programme les alarmes Souhour, Prière de nuit et Rappel la veille avec le moteur Jeûne.",
+            "Ramadan days are automatically pinned and cannot be removed." to "Les jours de Ramadan sont épinglés automatiquement et ne peuvent pas être retirés.",
+            "Day-Before Fasting Reminder is disabled and hidden during Ramadan." to "Le rappel la veille est désactivé et masqué pendant le Ramadan.",
+            "Tap chip to edit time or 5-word note" to "Touchez une puce pour modifier l'heure ou la note",
+            "Time" to "Heure",
+            "No events or fasting pinned" to "Aucun événement ni jeûne épinglé"
         ),
         "ru" to mapOf(
             "Prayer Times" to "Время молитв",
@@ -2806,9 +3021,59 @@ object AppLocale {
             "Tomorrow" to "Завтра",
             "2m" to "2м",
             "4m" to "4м",
-            "6m" to "6м"
+            "6m" to "6м",
+            "Calendar" to "Календарь",
+            "Fasting" to "Пост",
+            "+ Fasting" to "+ Пост",
+            "Edit" to "Изм.",
+            "SAVE" to "СОХРАНИТЬ",
+            "Save" to "Сохранить",
+            "Edit Reminder" to "Изменить напоминание",
+            "Edit Fasting" to "Изменить пост",
+            "Edit Ramadan Fast" to "Настроить пост Рамадана",
+            "Pin Fasting" to "Закрепить пост",
+            "Ramadan" to "Рамадан",
+            "Auto · Ramadan" to "Авто · Рамадан",
+            "Optional note (max 5 words)" to "Заметка (макс. 5 слов)",
+            "Add note" to "Добавить заметку",
+            "Edit Time & Note" to "Изменить время и заметку",
+            "Add Time & Note" to "Добавить время и заметку",
+            "Note (max 5 words)" to "Заметка (макс. 5 слов)",
+            "Fasting Alarm Settings" to "Настройки будильника поста",
+            "Fasting Alarm Tone" to "Мелодия будильника поста",
+            "Suhoor" to "Сухур",
+            "Night Prayer" to "Ночная молитва",
+            "Fasting Reminder" to "Напоминание о посте",
+            "Before Fajr" to "До Фаджра",
+            "On fasting day" to "В день поста",
+            "Day before (skipped in Ramadan)" to "Накануне (скрыто в Рамадан)",
+            "-1 hr" to "-1 ч",
+            "-1.5 hr" to "-1,5 ч",
+            "-2 hr" to "-2 ч",
+            "Cannot pin past dates" to "Нельзя закрепить прошедшую дату",
+            "No active alarms" to "Нет активных будильников",
+            "Fasting day pinned" to "День поста закреплён",
+            "Reminder updated" to "Напоминание обновлено",
+            "Fasting alarm scheduled" to "Будильник поста запланирован",
+            "Schedules Suhoor, Night Prayer, and day-before Fasting alarms using the Fasting alarm engine." to "Устанавливает будильники Сухура, ночной молитвы и напоминания накануне.",
+            "Ramadan days are automatically pinned and cannot be removed." to "Дни Рамадана закреплены автоматически и не могут быть удалены.",
+            "Day-Before Fasting Reminder is disabled and hidden during Ramadan." to "Напоминание накануне отключено и скрыто в месяц Рамадан.",
+            "Tap chip to edit time or 5-word note" to "Нажмите для правки времени или заметки",
+            "Time" to "Время",
+            "No events or fasting pinned" to "Нет событий или постов"
         )
     )
+}
+
+fun enforceMaxWords(raw: String, maxWords: Int = 5): String {
+    return raw.trim()
+        .replace('
+', ' ')
+        .split(" ")
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .take(maxWords)
+        .joinToString(" ")
 }
 
 fun dp(ctx: Context, v: Int): Int =
@@ -3728,6 +3993,14 @@ object TonePreviewPlayer {
                     else -> null
                 }
             }
+            slotKey == "fasting" -> {
+                val fSel = prefs.getString("fasting_tone_sel", "default") ?: "default"
+                when (fSel) {
+                    "fasting-custom", "custom" -> prefs.getString("fasting_tone_uri", null)
+                    "default" -> if ((prefs.getString("selected_tone", "medina") ?: "medina") == "custom") prefs.getString("ringtone_uri", null) else null
+                    else -> null
+                }
+            }
             slotKey.startsWith("prayer-") -> {
                 val pid = slotKey.removePrefix("prayer-")
                 val sel = prefs.getString("adhan_sel_" + pid, "default") ?: "default"
@@ -3750,6 +4023,10 @@ object TonePreviewPlayer {
                 val rSel = prefs.getString("rem_tone_sel", "default") ?: "default"
                 if (rSel == "default") prefs.getString("selected_tone", "medina") ?: "medina" else rSel
             }
+            slotKey == "fasting" -> {
+                val fSel = prefs.getString("fasting_tone_sel", "default") ?: "default"
+                if (fSel == "default") prefs.getString("selected_tone", "medina") ?: "medina" else fSel
+            }
             slotKey.startsWith("prayer-") -> {
                 val pid = slotKey.removePrefix("prayer-")
                 val sel = prefs.getString("adhan_sel_" + pid, "default") ?: "default"
@@ -3766,19 +4043,19 @@ object TonePreviewPlayer {
         toneSel: String,
         customUriStr: String?,
         maxVolPct: Int,
+        defaultSlotKey: String = "reminder",
         onEnded: () -> Unit
     ) {
         stop()
-        val prefs = context.getSharedPreferences("alex_settings", Context.MODE_PRIVATE)
         val uriStr: String?
         val effectiveTone: String
         when (toneSel) {
-            "reminder-custom", "custom" -> {
+            "reminder-custom", "fasting-custom", "custom" -> {
                 uriStr = customUriStr
                 effectiveTone = "medina"
             }
             "default" -> {
-                playSlotOrPreset(context, "reminder", "medina", maxVolPct, onEnded)
+                playSlotOrPreset(context, defaultSlotKey, "medina", maxVolPct, onEnded)
                 return
             }
             else -> {
