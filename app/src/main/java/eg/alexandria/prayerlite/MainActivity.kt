@@ -2932,13 +2932,18 @@ class MainActivity : Activity(), SensorEventListener {
         suhoorTxtCol.addView(makeLabel(this, AppLocale.tr(ar, "Suhoor", "السحور"), 15f, pal.text, bold = true))
         suhoorTxtCol.addView(makeLabel(this, AppLocale.tr(ar, "Before Fajr", "قبل الفجر"), 13f, pal.mutedText))
         suhoorHdr.addView(suhoorTxtCol)
-        suhoorHdr.addView(PillSwitchView(this, suhoorOn).apply {
-            setOnClickListener {
-                prefs.edit().putBoolean("fasting_suhoor_enabled", !suhoorOn).apply()
-                AlarmScheduler.scheduleNextReminder(this@MainActivity)
-                rebuildSectionBody()
-            }
-        }, LinearLayout.LayoutParams(dp(this@MainActivity, 46), dp(this@MainActivity, 26)))
+        suhoorHdr.addView(PillSwitchView(this).apply {
+            configure(
+                isChecked = suhoorOn,
+                dark = darkMode,
+                onColor = pal.teal,
+                onToggle = { checked ->
+                    prefs.edit().putBoolean("fasting_suhoor_enabled", checked).apply()
+                    AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                    rebuildSectionBody()
+                }
+            )
+        }, LinearLayout.LayoutParams(dp(this@MainActivity, 50), dp(this@MainActivity, 30)))
         suhoorBox.addView(suhoorHdr)
 
         if (suhoorOn) {
@@ -3011,13 +3016,18 @@ class MainActivity : Activity(), SensorEventListener {
                 marginEnd = dp(this@MainActivity, 8)
             })
         }
-        nightRow.addView(PillSwitchView(this, nightOn).apply {
-            setOnClickListener {
-                prefs.edit().putBoolean("fasting_night_prayer_enabled", !nightOn).apply()
-                AlarmScheduler.scheduleNextReminder(this@MainActivity)
-                rebuildSectionBody()
-            }
-        }, LinearLayout.LayoutParams(dp(this@MainActivity, 46), dp(this@MainActivity, 26)))
+        nightRow.addView(PillSwitchView(this).apply {
+            configure(
+                isChecked = nightOn,
+                dark = darkMode,
+                onColor = pal.teal,
+                onToggle = { checked ->
+                    prefs.edit().putBoolean("fasting_night_prayer_enabled", checked).apply()
+                    AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                    rebuildSectionBody()
+                }
+            )
+        }, LinearLayout.LayoutParams(dp(this@MainActivity, 50), dp(this@MainActivity, 30)))
         nightBox.addView(nightRow)
         fastSettingsCard.addView(nightBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(this@MainActivity, 8)
@@ -3061,13 +3071,18 @@ class MainActivity : Activity(), SensorEventListener {
                 marginEnd = dp(this@MainActivity, 8)
             })
         }
-        fastRemRow.addView(PillSwitchView(this, fastRemOn).apply {
-            setOnClickListener {
-                prefs.edit().putBoolean("fasting_reminder_enabled", !fastRemOn).apply()
-                AlarmScheduler.scheduleNextReminder(this@MainActivity)
-                rebuildSectionBody()
-            }
-        }, LinearLayout.LayoutParams(dp(this@MainActivity, 46), dp(this@MainActivity, 26)))
+        fastRemRow.addView(PillSwitchView(this).apply {
+            configure(
+                isChecked = fastRemOn,
+                dark = darkMode,
+                onColor = pal.teal,
+                onToggle = { checked ->
+                    prefs.edit().putBoolean("fasting_reminder_enabled", checked).apply()
+                    AlarmScheduler.scheduleNextReminder(this@MainActivity)
+                    rebuildSectionBody()
+                }
+            )
+        }, LinearLayout.LayoutParams(dp(this@MainActivity, 50), dp(this@MainActivity, 30)))
         fastRemBox.addView(fastRemRow)
         fastSettingsCard.addView(fastRemBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(this@MainActivity, 8)

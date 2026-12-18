@@ -1517,12 +1517,17 @@ class HolidayCalendarController(
             sCol.addView(makeLabel(context, AppLocale.tr(ar, "Suhoor", "السحور"), 15f, palette.text, bold = true))
             sCol.addView(makeLabel(context, AppLocale.tr(ar, "Before Fajr", "قبل الفجر"), 13f, palette.mutedText))
             sTop.addView(sCol)
-            sTop.addView(PillSwitchView(context, suhoorEn).apply {
-                setOnClickListener {
-                    suhoorEn = !suhoorEn
-                    renderControls()
-                }
-            }, LinearLayout.LayoutParams(dp(context, 46), dp(context, 26)))
+            sTop.addView(PillSwitchView(context).apply {
+                configure(
+                    isChecked = suhoorEn,
+                    dark = palette.dark,
+                    onColor = palette.teal,
+                    onToggle = { checked ->
+                        suhoorEn = checked
+                        renderControls()
+                    }
+                )
+            }, LinearLayout.LayoutParams(dp(context, 50), dp(context, 30)))
             suhoorCard.addView(sTop)
 
             if (suhoorEn) {
@@ -1587,12 +1592,17 @@ class HolidayCalendarController(
                     marginEnd = dp(context, 8)
                 })
             }
-            nightCard.addView(PillSwitchView(context, nightEn).apply {
-                setOnClickListener {
-                    nightEn = !nightEn
-                    renderControls()
-                }
-            }, LinearLayout.LayoutParams(dp(context, 46), dp(context, 26)))
+            nightCard.addView(PillSwitchView(context).apply {
+                configure(
+                    isChecked = nightEn,
+                    dark = palette.dark,
+                    onColor = palette.teal,
+                    onToggle = { checked ->
+                        nightEn = checked
+                        renderControls()
+                    }
+                )
+            }, LinearLayout.LayoutParams(dp(context, 50), dp(context, 30)))
             controlsCol.addView(nightCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(context, 8)
             })
@@ -1629,12 +1639,17 @@ class HolidayCalendarController(
                         marginEnd = dp(context, 8)
                     })
                 }
-                remCard.addView(PillSwitchView(context, fastRemEn).apply {
-                    setOnClickListener {
-                        fastRemEn = !fastRemEn
-                        renderControls()
-                    }
-                }, LinearLayout.LayoutParams(dp(context, 46), dp(context, 26)))
+                remCard.addView(PillSwitchView(context).apply {
+                    configure(
+                        isChecked = fastRemEn,
+                        dark = palette.dark,
+                        onColor = palette.teal,
+                        onToggle = { checked ->
+                            fastRemEn = checked
+                            renderControls()
+                        }
+                    )
+                }, LinearLayout.LayoutParams(dp(context, 50), dp(context, 30)))
                 controlsCol.addView(remCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = dp(context, 8)
                 })

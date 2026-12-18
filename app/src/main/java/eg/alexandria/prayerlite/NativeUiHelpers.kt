@@ -3067,8 +3067,9 @@ object AppLocale {
 
 fun enforceMaxWords(raw: String, maxWords: Int = 5): String {
     return raw.trim()
-        .replace('
-', ' ')
+        .replace("\r", " ")
+        .replace("\n", " ")
+        .replace("\t", " ")
         .split(" ")
         .map { it.trim() }
         .filter { it.isNotEmpty() }
